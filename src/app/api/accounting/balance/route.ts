@@ -40,6 +40,41 @@ export async function GET() {
   }
 }
 
+// POST { method, direction: "in"|"out", amount, note } → add/subtract money
+// from one channel with a note, so the movement is tracked in the audit log.
+export async function POST(req: NextRequest) {
+  if (!(await isUnlocked())) {
+    return NextResponse.json({ error: "locked" }, { status: 403 });
+  }
+  try {
+    await connectDB();
+    const body = await req.json();
+    const method = String(body.method ?? "") as BalanceMethod;
+    if (!BALANCE_METHODS.includes(method)) {
+      return NextResponse.json({ error: "Choose a valid payment method" }, { status: 400 });
+    }
+    const amount = Math.abs(Number(body.amount) || 0);
+    if (amount <= 0) return NextResponse.json({ error: "Enter an amount" }, { status: 400 });
+    const delta = body.direction === "out" ? -amount : amount;
+
+    const doc = (await BusinessBalance.findOne({ key: "main" })) ?? (await BusinessBalance.create({ key: "main" }));
+    const who = await actorName();
+    const prev = round2((doc.get(method) as number) ?? 0);
+    const next = round2(prev + delta);
+    doc.set(method, next);
+    doc.updatedBy = who;
+    await doc.save();
+    await BalanceLog.create({
+      method, previousAmount: prev, newAmount: next, adjustment: round2(delta),
+      note: String(body.note ?? "").trim(), by: who,
+    });
+    return NextResponse.json(await payload());
+  } catch (err) {
+    console.error("POST /api/accounting/balance failed:", err);
+    return NextResponse.json({ error: "Failed to adjust balance" }, { status: 400 });
+  }
+}
+
 // PATCH { amounts: { zaad, slcash, ... } } → set balances, audit each change.
 export async function PATCH(req: NextRequest) {
   if (!(await isUnlocked())) {

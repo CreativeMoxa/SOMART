@@ -8,6 +8,7 @@ const balanceLogSchema = new Schema(
     previousAmount: { type: Number, default: 0 },
     newAmount: { type: Number, default: 0 },
     adjustment: { type: Number, default: 0 }, // new - previous
+    note: { type: String, default: "" }, // why the money moved (for +/- entries)
     by: { type: String, default: "" },
   },
   { timestamps: true }

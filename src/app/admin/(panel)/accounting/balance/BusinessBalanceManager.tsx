@@ -13,7 +13,7 @@ const METHODS: [string, string][] = [
 ];
 
 type Obligation = { _id: string; description: string; amount: number; date: string; reason: string; status: "unpaid" | "paid" };
-type Log = { _id: string; method: string; previousAmount: number; newAmount: number; adjustment: number; by: string; createdAt: string };
+type Log = { _id: string; method: string; previousAmount: number; newAmount: number; adjustment: number; note?: string; by: string; createdAt: string };
 type Data = {
   balance: Record<string, number>;
   total: number;
@@ -82,6 +82,27 @@ export default function BusinessBalanceManager() {
       setData(await res.json());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save");
+    } finally { setBusy(false); }
+  }
+
+  // ── Money In / Out (+/-) with a note ──
+  const [adjDir, setAdjDir] = useState<"in" | "out" | null>(null);
+  const [adjMethod, setAdjMethod] = useState("zaad");
+  const [adjAmount, setAdjAmount] = useState("");
+  const [adjNote, setAdjNote] = useState("");
+  async function submitAdjust(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      const res = await fetch("/api/accounting/balance", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ method: adjMethod, direction: adjDir, amount: Number(adjAmount) || 0, note: adjNote }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error ?? "Failed");
+      setData(await res.json());
+      setAdjDir(null); setAdjAmount(""); setAdjNote("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed");
     } finally { setBusy(false); }
   }
 
@@ -167,7 +188,14 @@ export default function BusinessBalanceManager() {
       </div>
 
       {/* Money available by method */}
-      <form onSubmit={saveBalance} className="mt-6 rounded-2xl border border-line bg-surface p-5">
+      {/* Quick Money In / Out */}
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => { setAdjDir("in"); setAdjAmount(""); setAdjNote(""); }} className="cursor-pointer rounded-full border border-emerald-500/50 bg-emerald-500/10 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-emerald-400 hover:bg-emerald-500/20">＋ Money In</button>
+        <button type="button" onClick={() => { setAdjDir("out"); setAdjAmount(""); setAdjNote(""); }} className="cursor-pointer rounded-full border border-red-500/50 bg-red-500/10 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-red-400 hover:bg-red-500/20">－ Money Out</button>
+        <span className="text-xs text-muted">Track money in/out with a note (kept in the history below).</span>
+      </div>
+
+      <form onSubmit={saveBalance} className="mt-4 rounded-2xl border border-line bg-surface p-5">
         <h2 className="text-lg font-semibold">Money Available</h2>
         <p className="mt-1 text-xs text-muted">Enter the actual amount currently held in each channel.</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -235,11 +263,40 @@ export default function BusinessBalanceManager() {
                 <span className="text-muted">
                   <span className="font-semibold uppercase text-foreground">{l.method}</span> {money(l.previousAmount)} → {money(l.newAmount)}
                   <span className={l.adjustment < 0 ? "text-red-500" : "text-emerald-500"}> ({l.adjustment >= 0 ? "+" : ""}{money(l.adjustment)})</span>
+                  {l.note ? <span className="text-foreground"> — {l.note}</span> : null}
                 </span>
                 <span className="text-xs text-muted">{l.by} · {new Date(l.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</span>
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {/* Money In / Out popup */}
+      {adjDir && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setAdjDir(null)}>
+          <form onClick={(e) => e.stopPropagation()} onSubmit={submitAdjust} className="w-full max-w-sm rounded-2xl border border-line bg-surface p-6">
+            <h3 className={`text-lg font-bold ${adjDir === "out" ? "text-red-400" : "text-emerald-400"}`}>
+              {adjDir === "out" ? "－ Money Out" : "＋ Money In"}
+            </h3>
+            <p className="mt-1 text-xs text-muted">
+              {adjDir === "out" ? "Record money leaving the business, with a note." : "Record money added to the business, with a note."}
+            </p>
+            <label className="mt-4 block text-xs font-semibold uppercase tracking-wider text-muted">Payment method</label>
+            <select value={adjMethod} onChange={(e) => setAdjMethod(e.target.value)} className={`${inputClass} mt-1 w-full`}>
+              {METHODS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+            <label className="mt-3 block text-xs font-semibold uppercase tracking-wider text-muted">Amount</label>
+            <input type="number" step="0.01" autoFocus value={adjAmount} onChange={(e) => setAdjAmount(e.target.value)} className={`${inputClass} mt-1 w-full`} required />
+            <label className="mt-3 block text-xs font-semibold uppercase tracking-wider text-muted">Note (where it went / came from)</label>
+            <input value={adjNote} onChange={(e) => setAdjNote(e.target.value)} placeholder="e.g. paid supplier, owner top-up" className={`${inputClass} mt-1 w-full`} />
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setAdjDir(null)} className="cursor-pointer rounded-full border border-line px-4 py-2 text-sm text-muted">Cancel</button>
+              <button type="submit" disabled={busy} className={`cursor-pointer rounded-full px-5 py-2 text-sm font-bold text-black disabled:opacity-60 ${adjDir === "out" ? "bg-red-400" : "bg-emerald-400"}`}>
+                {busy ? "Saving…" : adjDir === "out" ? "Subtract" : "Add"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

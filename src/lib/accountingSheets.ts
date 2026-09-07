@@ -244,6 +244,7 @@ export async function downloadCashSheet() {
     pdf.setFont("helvetica", "bold").setFontSize(7).setTextColor(...INK);
     pdf.text("CASH COLLECTION", c1x, ry - 4);
     CASH.forEach((c) => { labelBlank(pdf, c1x, ry + 4, `${c}:`, c1x + c1w - 6); ry += 10.5; });
+    ry += 5; // breathing room before the total
     labelBlank(pdf, c1x, ry + 4, "TOTAL:", c1x + c1w - 6, true);
 
     // Expense
@@ -259,17 +260,18 @@ export async function downloadCashSheet() {
       pdf.line(c2x + c2w - 32, ey + 5, c2x + c2w - 4, ey + 5); // amount
       ey += 10.5;
     }
+    ey += 5; // breathing room before the total
     labelBlank(pdf, c2x, ey + 4, "TOTAL EXPENSE:", c2x + c2w - 4, true);
 
-    // Goals
-    let gy = by + 30;
+    // Goals — evenly spaced, larger writing areas
+    let gy = by + 36;
     pdf.setFont("helvetica", "bold").setFontSize(7).setTextColor(...INK);
-    pdf.text("GOALS", c3x, gy - 4);
+    pdf.text("GOALS", c3x, by + 26);
     pdf.setFont("helvetica", "normal").setFontSize(8);
-    pdf.setDrawColor(GREY).line(c3x, gy + 5, c3x + 24, gy + 5);
-    pdf.text("Orders", c3x + 28, gy + 4); gy += 14;
-    pdf.setDrawColor(GREY).line(c3x, gy + 5, c3x + 24, gy + 5);
-    pdf.text("Sunglasses", c3x + 28, gy + 4);
+    pdf.setDrawColor(GREY).line(c3x, gy + 5, c3x + 28, gy + 5);
+    pdf.text("Orders", c3x + 32, gy + 4); gy += 22;
+    pdf.setDrawColor(GREY).line(c3x, gy + 5, c3x + 28, gy + 5);
+    pdf.text("Items", c3x + 32, gy + 4);
 
     y += blockH + gap;
   });
