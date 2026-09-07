@@ -267,7 +267,7 @@ export default function SalesManager({
       "Customer Type": CUSTOMER_TYPE_LABELS[s.customerType as CustomerType] ?? "Retail",
       Status: s.status ?? "completed",
       Items: s.items.map((i) => `${i.name} ×${i.qty}`).join(", "),
-      Payment: s.paymentMethod,
+      Payment: paymentMethodLabel(s.paymentMethod),
       Subtotal: s.subtotal,
       Discount: s.discount,
       Cost: s.totalCost ?? 0,
