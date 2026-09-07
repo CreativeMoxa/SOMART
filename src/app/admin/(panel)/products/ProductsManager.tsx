@@ -337,6 +337,24 @@ export default function ProductsManager({ initialFilter = "" }: { initialFilter?
     }
   }
 
+  // Cycle the public "Updates" feature: off → On Discount → New Stock → off.
+  async function cycleUpdate(product: ProductJSON) {
+    const order = ["", "discount", "new-stock"] as const;
+    const cur = (product.updateType as string) ?? "";
+    const next = order[(order.indexOf(cur as (typeof order)[number]) + 1) % order.length];
+    try {
+      const res = await fetch(`/api/products/${product.slug}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updateType: next }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error ?? "Update failed");
+      setProducts((list) => list.map((p) => (p.slug === product.slug ? { ...p, updateType: next } : p)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed");
+    }
+  }
+
   async function toggleVisible(product: ProductJSON) {
     const nextVisible = !(product.visible ?? true);
     try {
@@ -581,17 +599,33 @@ export default function ProductsManager({ initialFilter = "" }: { initialFilter?
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <button
-                      type="button"
-                      onClick={() => toggleFeatured(product)}
-                      className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-200 ${
-                        product.featured
-                          ? "bg-gold-bright/20 text-gold"
-                          : "bg-surface text-muted"
-                      }`}
-                    >
-                      {product.featured ? "Featured" : "—"}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleFeatured(product)}
+                        className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-200 ${
+                          product.featured
+                            ? "bg-gold-bright/20 text-gold"
+                            : "bg-surface text-muted"
+                        }`}
+                      >
+                        {product.featured ? "Featured" : "—"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => cycleUpdate(product)}
+                        title="Show on the public Updates page — click to cycle: off → On Discount → New Stock"
+                        className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-200 ${
+                          product.updateType === "discount"
+                            ? "bg-red-500/15 text-red-500"
+                            : product.updateType === "new-stock"
+                              ? "bg-emerald-500/15 text-emerald-500"
+                              : "bg-surface text-muted"
+                        }`}
+                      >
+                        {product.updateType === "discount" ? "🏷 On Discount" : product.updateType === "new-stock" ? "✨ New Stock" : "Updates —"}
+                      </button>
+                    </div>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1.5">

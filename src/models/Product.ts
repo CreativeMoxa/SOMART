@@ -60,6 +60,9 @@ const productSchema = new Schema(
     // When false the product is hidden from the public website (shop, homepage,
     // detail page) but stays fully visible/usable in the admin.
     visible: { type: Boolean, default: true },
+    // Feature this product on the public "Updates" page. "" = not featured.
+    // "discount" shows an "On Discount" badge, "new-stock" a "New Stock" badge.
+    updateType: { type: String, enum: ["", "discount", "new-stock"], default: "" },
   },
   {
     timestamps: true,

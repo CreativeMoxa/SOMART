@@ -13,7 +13,7 @@ const links = [
   { href: "/products?category=sunglasses", label: "Sunglasses" },
   { href: "/products?category=watches", label: "Watches" },
   { href: "/products?category=accessories", label: "Accessories" },
-  { href: "/products?filter=new", label: "New" },
+  { href: "/updates", label: "Updates" },
   { href: "/products?filter=sale", label: "Sale" },
 ];
 
