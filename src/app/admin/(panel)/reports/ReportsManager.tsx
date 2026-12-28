@@ -17,6 +17,7 @@ type Sale = {
   total: number;
   profit: number;
   status?: string;
+  invoiceStatus?: string;
   source?: string;
   paymentMethod: string;
   createdAt: string;
@@ -191,7 +192,7 @@ export default function ReportsManager({ initialTab = "" }: { initialTab?: strin
           Date: toDay(s.createdAt),
           Customer: s.customerName,
           Type: SOURCE_LABELS[s.source as MarketingSource] ?? "Walk-in",
-          Status: s.status ?? "completed",
+          Status: s.invoiceStatus ?? s.status ?? "completed",
           Total: money(s.total),
           Profit: money(s.profit),
         })),

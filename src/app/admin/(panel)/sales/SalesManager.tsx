@@ -44,8 +44,13 @@ type Sale = {
   customerType?: string;
   totalCost?: number;
   invoiceId?: string | null;
+  invoiceNumber?: string;
+  invoiceStatus?: string;
   createdAt: string;
 };
+
+// What the user sees: the invoice's own status, or the sale's for direct sales.
+const shownStatus = (s: Sale) => s.invoiceStatus ?? s.status ?? "completed";
 type ProductOption = {
   _id: string;
   name: string;
@@ -134,6 +139,8 @@ export default function SalesManager({
   const matchesQuery = (s: Sale) =>
     !q ||
     s.number.toLowerCase().includes(q) ||
+    (s.invoiceNumber ?? "").toLowerCase().includes(q) ||
+    shownStatus(s) === q ||
     s.customerName.toLowerCase().includes(q) ||
     cityOf(s).toLowerCase().includes(q) ||
     (s.paymentMethod ?? "").toLowerCase().includes(q) ||
@@ -265,7 +272,8 @@ export default function SalesManager({
       City: cityOf(s),
       "Marketing Source": SOURCE_LABELS[s.source as MarketingSource] ?? "Walk-in",
       "Customer Type": CUSTOMER_TYPE_LABELS[s.customerType as CustomerType] ?? "Retail",
-      Status: s.status ?? "completed",
+      Invoice: s.invoiceNumber ?? "",
+      Status: shownStatus(s),
       Items: s.items.map((i) => `${i.name} ×${i.qty}`).join(", "),
       Payment: paymentMethodLabel(s.paymentMethod),
       Subtotal: s.subtotal,
@@ -440,7 +448,7 @@ export default function SalesManager({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search by sale #, customer, city, product or payment…"
+          placeholder="Search by sale #, invoice #, status, customer, city, product or payment…"
           aria-label="Search sales"
           className="w-full max-w-md rounded-full border border-line bg-background px-5 py-2.5 text-sm transition-colors duration-200 focus:border-gold focus:outline-2 focus:outline-offset-1 focus:outline-gold/40"
         />
@@ -562,7 +570,7 @@ export default function SalesManager({
                   <td className="px-4 py-3">
                     {sale.customerName}
                     {sale.invoiceId && (
-                      <p className="text-xs text-gold">via invoice</p>
+                      <p className="text-xs text-gold">{sale.invoiceNumber ?? "via invoice"}</p>
                     )}
                   </td>
                   <td className="px-4 py-3 text-muted">{cityOf(sale) || "—"}</td>
@@ -576,10 +584,12 @@ export default function SalesManager({
                       className={`rounded-full px-2.5 py-1 text-xs font-bold capitalize ${
                         (sale.status ?? "completed") === "completed"
                           ? "bg-emerald-500/15 text-emerald-500"
-                          : "bg-amber-500/15 text-amber-500"
+                          : shownStatus(sale) === "draft"
+                            ? "bg-surface text-muted"
+                            : "bg-amber-500/15 text-amber-500"
                       }`}
                     >
-                      {sale.status ?? "completed"}
+                      {shownStatus(sale)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-muted">

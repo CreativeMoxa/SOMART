@@ -31,6 +31,11 @@ const saleSchema = new Schema(
     customerType: { type: String, enum: CUSTOMER_TYPES, default: DEFAULT_CUSTOMER_TYPE },
     invoiceId: { type: Schema.Types.ObjectId, ref: "Invoice", default: null },
     note: { type: String, default: "" },
+    // Recorded with an unpaid invoice that has never been paid. The first payment
+    // re-dates the sale, so its income counts on the day the money came in.
+    awaitingFirstPayment: { type: Boolean, default: false },
+    // Declared here because mongoose's own createdAt cannot be changed.
+    createdAt: { type: Date },
   },
   { timestamps: true }
 );

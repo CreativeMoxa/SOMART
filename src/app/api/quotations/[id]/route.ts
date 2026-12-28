@@ -4,7 +4,8 @@ import { Quotation, QUOTATION_STATUSES } from "@/models/Quotation";
 import { Invoice } from "@/models/Invoice";
 import { Customer } from "@/models/Customer";
 import { Product } from "@/models/Product";
-import { nextNumber } from "@/lib/numbering";
+import { nextSharedNumber } from "@/lib/saleNumber";
+import { syncInvoiceSale } from "@/lib/invoiceSale";
 import { syncInvoiceStock } from "@/lib/invoiceStock";
 import { DEFAULT_INVOICE_PAYMENT_METHOD } from "@/lib/payment";
 import { shapeDocumentPayload, enrichItemsWithProfit } from "@/lib/documents";
@@ -71,7 +72,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       }
 
       const invoice = await Invoice.create({
-        number: await nextNumber(Invoice, "INV"),
+        number: await nextSharedNumber("INV"),
         customerId: quotation.customerId,
         customerName: quotation.customerName,
         customerPhone: quotation.customerPhone,
@@ -96,6 +97,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       quotation.invoiceId = invoice._id;
       quotation.status = "approved";
       await quotation.save();
+      await syncInvoiceSale(invoice);
       await syncInvoiceStock(invoice);
       return NextResponse.json({ quotation, invoice });
     }

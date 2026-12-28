@@ -2,52 +2,39 @@ import type { HydratedDocument } from "mongoose";
 import { Invoice, type InvoiceDoc } from "@/models/Invoice";
 import { Product } from "@/models/Product";
 import { Sale } from "@/models/Sale";
-import { nextNumber } from "@/lib/numbering";
+import { saleNumberFor } from "@/lib/saleNumber";
 import { computeProfit, round2 } from "@/lib/profit";
 import { releaseInvoiceStock } from "@/lib/invoiceStock";
 import { normalizePaymentMethod } from "@/lib/payment";
 
 type InvoiceDocument = HydratedDocument<InvoiceDoc>;
 
-// Invoice ⇄ Sale lifecycle (money only — stock is handled in invoiceStock.ts):
-//   Invoice paid            → linked Sale is "completed" and counts as revenue.
-//   Invoice draft/unpaid/…  → linked Sale becomes "pending".
-// The sale record survives status flips.
+// Invoice ⇄ Sale (money only — stock is handled in invoiceStock.ts):
+// every invoice has one linked sale from the moment it is created, with the same
+// number and the same details.
+//   Invoice paid            → its sale is "completed" and counts as revenue.
+//   Invoice draft/unpaid/…  → its sale is "pending" and counts nowhere.
+// Safe to call after any change to the invoice; it creates a missing sale too.
+export async function syncInvoiceSale(invoice: InvoiceDocument) {
+  const paid = invoice.status === "paid";
+  const sale = invoice.saleId ? await Sale.findById(invoice.saleId) : null;
 
-export async function applyInvoicePaid(invoice: InvoiceDocument) {
-  // Re-payment of an invoice whose sale is pending: complete it again.
-  if (invoice.saleId) {
-    const sale = await Sale.findById(invoice.saleId);
-    if (sale && sale.status === "pending") {
-      sale.status = "completed";
-      await sale.save();
-      // The invoice may have been edited while it was unpaid.
-      await syncSaleFromInvoice(invoice);
-    }
-    return;
-  }
+  // The sale INHERITS the invoice's profit snapshot; it never recalculates it.
+  if (!sale || sale.awaitingFirstPayment) await ensureInvoiceProfitSnapshot(invoice);
 
-  // First payment: back-fill the profit snapshot for legacy invoices created
-  // before profit tracking, then build the Sale by INHERITING that snapshot
-  // (the Sales module never recalculates profit — it reads invoice data).
-  await ensureInvoiceProfitSnapshot(invoice);
-
-  const saleItems = invoice.items.map((item) => ({
-    productId: item.productId ?? null,
-    name: item.name,
-    price: item.price,
-    qty: item.qty,
-    costPrice: item.costPrice ?? 0,
-    profitAmount: item.profitAmount ?? 0,
-    markupPercent: item.markupPercent ?? 0,
-    marginPercent: item.marginPercent ?? 0,
-    category: item.category ?? "",
-    brand: item.brand ?? "",
-  }));
-
-  const sale = await Sale.create({
-    number: await nextNumber(Sale, "SAL"),
-    items: saleItems,
+  const details = {
+    items: invoice.items.map((item) => ({
+      productId: item.productId ?? null,
+      name: item.name,
+      price: item.price,
+      qty: item.qty,
+      costPrice: item.costPrice ?? 0,
+      profitAmount: item.profitAmount ?? 0,
+      markupPercent: item.markupPercent ?? 0,
+      marginPercent: item.marginPercent ?? 0,
+      category: item.category ?? "",
+      brand: item.brand ?? "",
+    })),
     customerId: invoice.customerId,
     customerName: invoice.customerName || "Walk-in",
     subtotal: invoice.subtotal,
@@ -56,14 +43,28 @@ export async function applyInvoicePaid(invoice: InvoiceDocument) {
     totalCost: invoice.totalCost ?? 0,
     profit: invoice.profit ?? 0,
     paymentMethod: normalizePaymentMethod(invoice.paymentMethod),
-    status: "completed",
     source: invoice.source ?? "walk-in",
     customerType: invoice.customerType ?? "retail",
-    invoiceId: invoice._id,
-    note: `Payment of invoice ${invoice.number}`,
-  });
+    status: paid ? ("completed" as const) : ("pending" as const),
+  };
 
-  invoice.saleId = sale._id;
+  if (sale) {
+    if (paid && sale.awaitingFirstPayment) {
+      sale.createdAt = new Date();
+      sale.awaitingFirstPayment = false;
+    }
+    sale.set(details);
+    await sale.save();
+  } else {
+    const created = await Sale.create({
+      ...details,
+      number: await saleNumberFor(invoice.number),
+      awaitingFirstPayment: !paid,
+      invoiceId: invoice._id,
+      note: `Payment of invoice ${invoice.number}`,
+    });
+    invoice.saleId = created._id;
+  }
   await invoice.save();
 }
 
@@ -108,15 +109,6 @@ async function ensureInvoiceProfitSnapshot(invoice: InvoiceDocument) {
   invoice.profit = round2(grossProfit - (invoice.discount ?? 0));
 }
 
-export async function revertInvoicePaid(invoice: InvoiceDocument) {
-  if (!invoice.saleId) return;
-  const sale = await Sale.findById(invoice.saleId);
-  if (sale && sale.status === "completed") {
-    sale.status = "pending";
-    await sale.save();
-  }
-}
-
 // Deleting an invoice removes its linked sale entirely.
 export async function removeInvoiceSale(invoice: InvoiceDocument) {
   if (!invoice.saleId) return;
@@ -125,58 +117,16 @@ export async function removeInvoiceSale(invoice: InvoiceDocument) {
   invoice.saleId = null;
 }
 
-// Keep the linked Sale in step when an already-paid invoice is edited — the
-// line items, customer, type, source, payment method and totals. Without this,
-// edits saved on a paid invoice never reached the Sales module or its reports.
-export async function syncSaleFromInvoice(invoice: InvoiceDocument) {
-  if (!invoice.saleId) return;
-  const sale = await Sale.findById(invoice.saleId);
-  if (!sale) return;
-
-  sale.set(
-    "items",
-    invoice.items.map((item) => ({
-      productId: item.productId ?? null,
-      name: item.name,
-      price: item.price,
-      qty: item.qty,
-      costPrice: item.costPrice ?? 0,
-      profitAmount: item.profitAmount ?? 0,
-      markupPercent: item.markupPercent ?? 0,
-      marginPercent: item.marginPercent ?? 0,
-      category: item.category ?? "",
-      brand: item.brand ?? "",
-    }))
-  );
-  sale.customerId = invoice.customerId;
-  sale.customerName = invoice.customerName || "Walk-in";
-  sale.subtotal = invoice.subtotal;
-  sale.discount = invoice.discount ?? 0;
-  sale.total = invoice.total;
-  sale.totalCost = invoice.totalCost ?? 0;
-  sale.profit = invoice.profit ?? 0;
-  sale.paymentMethod = normalizePaymentMethod(invoice.paymentMethod);
-  sale.source = invoice.source ?? "walk-in";
-  sale.customerType = invoice.customerType ?? "retail";
-  await sale.save();
-}
-
-// Call when a sale is being deleted from Sales, before the sale itself is gone.
-// A completed sale is a return: the goods come back and its invoice goes back to
-// draft (nothing owed, no stock out). A pending sale is only unlinked — the
-// customer still has the goods and still owes. Returns false when there is no
-// invoice, so the caller must restore the stock itself.
-export async function detachDeletedSale(sale: {
-  invoiceId?: unknown;
-  status?: string;
-}): Promise<boolean> {
+// Call when a completed sale is being deleted from Sales, before the sale itself
+// is gone. It is a return: the goods come back and its invoice goes back to draft
+// (nothing owed, no stock out). Returns false when there is no invoice, so the
+// caller must restore the stock itself.
+export async function detachDeletedSale(sale: { invoiceId?: unknown }): Promise<boolean> {
   const invoice = sale.invoiceId ? await Invoice.findById(sale.invoiceId) : null;
   if (!invoice) return false;
-  if (sale.status !== "pending") {
-    await releaseInvoiceStock(invoice);
-    invoice.status = "draft";
-    invoice.amountPaid = 0;
-  }
+  await releaseInvoiceStock(invoice);
+  invoice.status = "draft";
+  invoice.amountPaid = 0;
   invoice.saleId = null;
   await invoice.save();
   return true;

@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Invoice, INVOICE_STATUSES } from "@/models/Invoice";
 import { Sale } from "@/models/Sale";
-import { nextNumber } from "@/lib/numbering";
+import { nextSharedNumber } from "@/lib/saleNumber";
 import { shapeDocumentPayload, enrichItemsWithProfit } from "@/lib/documents";
-import { applyInvoicePaid } from "@/lib/invoiceSale";
+import { syncInvoiceSale } from "@/lib/invoiceSale";
 import { syncInvoiceStock } from "@/lib/invoiceStock";
 import { deriveInvoiceStatus } from "@/lib/invoiceStatus";
 import { isAdmin } from "@/lib/auth";
@@ -78,15 +78,15 @@ export async function POST(req: NextRequest) {
       items: enriched.items,
       totalCost: enriched.totalCost,
       profit: enriched.profit,
-      number: await nextNumber(Invoice, "INV"),
+      number: await nextSharedNumber("INV"),
       status: pay.status,
       amountPaid: pay.amountPaid,
       dueDate: body.dueDate ?? "",
       stockItems: [],
       ...(await stampAudit({}, "create")),
     });
-    // An invoice created directly as paid records the sale.
-    if (invoice.status === "paid") await applyInvoicePaid(invoice);
+    // Every invoice records its sale right away, whatever its status.
+    await syncInvoiceSale(invoice);
     // Anything but a draft means the customer has the goods: deduct stock.
     await syncInvoiceStock(invoice);
     await recordAction(`created Invoice ${invoice.number}`, "invoices", invoice.number);

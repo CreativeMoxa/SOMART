@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Invoice, INVOICE_STATUSES } from "@/models/Invoice";
 import { shapeDocumentPayload, enrichItemsWithProfit } from "@/lib/documents";
-import { applyInvoicePaid, revertInvoicePaid, removeInvoiceSale, syncSaleFromInvoice } from "@/lib/invoiceSale";
+import { removeInvoiceSale, syncInvoiceSale } from "@/lib/invoiceSale";
 import { ensureStockRecord, syncInvoiceStock, releaseInvoiceStock } from "@/lib/invoiceStock";
 import { isAdmin } from "@/lib/auth";
 import { actorName, recordAction } from "@/lib/audit";
@@ -67,7 +67,6 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
     const invoice = await Invoice.findById(id);
     if (!invoice) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
-    const wasPaid = invoice.status === "paid";
     await ensureStockRecord(invoice);
 
     // Partial-payment reconciliation: keep status ⇄ amountPaid consistent.
@@ -88,11 +87,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     invoice.updatedBy = await actorName();
     await invoice.save();
 
-    // Paid ⇄ unpaid transitions update the linked sale record.
-    if (!wasPaid && invoice.status === "paid") await applyInvoicePaid(invoice);
-    else if (wasPaid && invoice.status !== "paid") await revertInvoicePaid(invoice);
-    // Edited while it stays paid: push the changes into the linked sale.
-    else if (wasPaid && invoice.status === "paid") await syncSaleFromInvoice(invoice);
+    // Keep the linked sale in step: its status, line items and totals.
+    await syncInvoiceSale(invoice);
 
     // Inventory follows the status and line items. Small updates that touch
     // neither (e.g. "PDF sent") must not move stock.

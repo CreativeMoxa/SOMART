@@ -1279,7 +1279,7 @@ export default function DocumentsManager({
                     {status === "paid"
                       ? "Records a sale and deducts stock automatically."
                       : invoiceHoldsStock(status)
-                        ? "Deducts stock now. The sale is recorded when it is paid."
+                        ? "Deducts stock now. Its sale counts as income once it is paid."
                         : "Drafts do not deduct stock."}
                   </p>
                 )}

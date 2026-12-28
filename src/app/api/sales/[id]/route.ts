@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Sale } from "@/models/Sale";
+import { Invoice } from "@/models/Invoice";
 import { Product } from "@/models/Product";
 import { detachDeletedSale } from "@/lib/invoiceSale";
 import { applyStock } from "@/lib/inventory";
@@ -34,6 +35,19 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     const { id } = await params;
     const sale = await Sale.findById(id);
     if (!sale) return NextResponse.json({ error: "Sale not found" }, { status: 404 });
+
+    // A sale that isn't paid yet exists only because of its invoice.
+    if (sale.status === "pending" && sale.invoiceId) {
+      const invoice = await Invoice.findById(sale.invoiceId).select("number status").lean();
+      if (invoice) {
+        return NextResponse.json(
+          {
+            error: `${sale.number} belongs to ${invoice.number} (${invoice.status}). Delete the invoice instead and its sale goes with it.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
 
     // An invoice's stock is returned through the invoice, which knows what it took
     // out. A direct sale deducted its own items, so they go back here.

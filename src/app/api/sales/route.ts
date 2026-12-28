@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Product, salePrice } from "@/models/Product";
 import { Sale } from "@/models/Sale";
+import { Invoice } from "@/models/Invoice";
 import { normalizePaymentMethod } from "@/lib/payment";
 import { MARKETING_SOURCES, type MarketingSource } from "@/lib/marketing";
 import { CUSTOMER_TYPES, type CustomerType } from "@/lib/customerType";
 import { Customer } from "@/models/Customer";
-import { nextNumber } from "@/lib/numbering";
+import { nextSharedNumber } from "@/lib/saleNumber";
 import { computeProfit, round2 } from "@/lib/profit";
 import { applyStock } from "@/lib/inventory";
 import { isAdmin } from "@/lib/auth";
@@ -24,7 +25,23 @@ export async function GET(req: NextRequest) {
     const q = Sale.find().sort({ createdAt: -1 });
     if (limit > 0) q.limit(limit).batchSize(limit);
     const sales = await q.lean();
-    return NextResponse.json(sales);
+
+    // Attach each invoice's number and live status, so Sales always shows the
+    // same status as the invoice (unpaid, partial, paid, …).
+    const invoiceIds = sales.map((s) => s.invoiceId).filter(Boolean);
+    const invoices = await Invoice.find({ _id: { $in: invoiceIds } })
+      .select("number status")
+      .batchSize(10000)
+      .lean();
+    const invoiceById = new Map(invoices.map((i) => [String(i._id), i]));
+    return NextResponse.json(
+      sales.map((s) => {
+        const invoice = s.invoiceId ? invoiceById.get(String(s.invoiceId)) : undefined;
+        return invoice
+          ? { ...s, invoiceNumber: invoice.number, invoiceStatus: invoice.status }
+          : s;
+      })
+    );
   } catch (err) {
     console.error("GET /api/sales failed:", err);
     return NextResponse.json({ error: "Failed to load sales" }, { status: 500 });
@@ -90,7 +107,7 @@ export async function POST(req: NextRequest) {
     }
 
     const sale = await Sale.create({
-      number: await nextNumber(Sale, "SAL"),
+      number: await nextSharedNumber("SAL"),
       items,
       customerId: body.customerId || null,
       customerName,
