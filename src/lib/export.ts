@@ -16,6 +16,7 @@ export type PdfBusiness = {
   email?: string;
   tagline?: string;
   invoiceFooter?: string;
+  website?: string;
 };
 
 export type PdfColumn = { header: string; key: string; align?: "right" };
@@ -78,7 +79,10 @@ export async function exportPdf({
     pageWidth,
     margin,
     tagline: business.tagline || business.companyName,
+    companyName: business.companyName,
     location: business.address,
+    phone: business.phone,
+    website: business.website,
   });
 
   // Report title (left) + subtitle & generated date (right).

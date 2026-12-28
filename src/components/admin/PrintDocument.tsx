@@ -118,7 +118,7 @@ export default function PrintDocument({
           <p className="max-w-[55%] text-sm font-bold">
             {business.tagline || business.companyName}
           </p>
-          {/* Logo centered above the locked address / phone / website group */}
+          {/* Logo + name centered above the locked location / website / phone group */}
           <div className="flex flex-col items-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -129,7 +129,10 @@ export default function PrintDocument({
               className="object-contain"
               style={{ background: "transparent" }}
             />
-            <div className="mt-2 space-y-1.5">
+            <p className="mt-1 text-xl font-bold leading-none tracking-tight" style={{ color: NAVY }}>
+              {(business.companyName || "SOMART").toUpperCase()}
+            </p>
+            <div className="mt-2.5 space-y-1.5">
               {business.address && (
                 <div className="flex items-center justify-center gap-1.5">
                   <span
@@ -144,19 +147,6 @@ export default function PrintDocument({
                   <span className="text-sm" style={{ color: MUTED }}>{business.address}</span>
                 </div>
               )}
-              {business.phone && (
-                <div className="flex items-center justify-center gap-1.5">
-                  <span
-                    className="flex h-5 w-5 items-center justify-center rounded-full"
-                    style={{ background: NAVY }}
-                  >
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.4-1.2a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z" />
-                    </svg>
-                  </span>
-                  <span className="text-sm" style={{ color: MUTED }}>{business.phone}</span>
-                </div>
-              )}
               {business.website && (
                 <div className="flex items-center justify-center gap-1.5">
                   <span
@@ -169,6 +159,19 @@ export default function PrintDocument({
                     </svg>
                   </span>
                   <span className="text-sm" style={{ color: MUTED }}>{business.website}</span>
+                </div>
+              )}
+              {business.phone && (
+                <div className="flex items-center justify-center gap-1.5">
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-full"
+                    style={{ background: NAVY }}
+                  >
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.4-1.2a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z" />
+                    </svg>
+                  </span>
+                  <span className="text-sm" style={{ color: MUTED }}>{business.phone}</span>
                 </div>
               )}
             </div>

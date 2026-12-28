@@ -45,7 +45,10 @@ export async function exportTodoPdf(todo: TodoForPdf, business: PdfBusiness) {
     pageWidth,
     margin,
     tagline: business.tagline || business.companyName,
+    companyName: business.companyName,
     location: business.address,
+    phone: business.phone,
+    website: business.website,
   });
 
   const prog = todoProgress(todo.items);

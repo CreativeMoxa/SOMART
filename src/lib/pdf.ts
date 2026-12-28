@@ -75,6 +75,7 @@ export async function downloadDocumentPdf(
     pageWidth,
     margin,
     tagline: business.tagline || business.companyName,
+    companyName: business.companyName,
     location: business.address,
     phone: business.phone,
     website: business.website,

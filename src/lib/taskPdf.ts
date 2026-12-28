@@ -50,7 +50,10 @@ export async function exportTasksPdf(
     pageWidth,
     margin,
     tagline: business.tagline || business.companyName,
+    companyName: business.companyName,
     location: business.address,
+    phone: business.phone,
+    website: business.website,
   });
 
   const titleY = 176;
@@ -160,7 +163,10 @@ export async function exportEmployeeTaskReport(
     pageWidth,
     margin,
     tagline: business.tagline || business.companyName,
+    companyName: business.companyName,
     location: business.address,
+    phone: business.phone,
+    website: business.website,
   });
 
   pdf.setFont("helvetica", "normal");
@@ -279,7 +285,10 @@ export async function exportBlankPlanningSheet(business: PdfBusiness) {
     pageWidth,
     margin,
     tagline: business.tagline || business.companyName,
+    companyName: business.companyName,
     location: business.address,
+    phone: business.phone,
+    website: business.website,
   });
 
   const titleY = 172;
