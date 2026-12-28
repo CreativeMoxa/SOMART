@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import FitToScreen from "@/components/admin/FitToScreen";
+import { invoiceBalance } from "@/lib/invoiceStatus";
 
 type LineItem = { name: string; price: number; qty: number };
 
@@ -14,6 +15,7 @@ export type PrintableDoc = {
   discount: number;
   tax: number;
   total: number;
+  amountPaid?: number; // part-payment received so far
   status: string;
   dueDate?: string;
   validUntil?: string;
@@ -89,6 +91,7 @@ export default function PrintDocument({
   const money = (n: number) => `${symbol} ${n.toFixed(2)}`;
   const isInvoice = title.toLowerCase().includes("invoice");
   const isPaid = isInvoice && doc.status === "paid";
+  const partPaid = isInvoice && !isPaid ? doc.amountPaid ?? 0 : 0;
   const leftLabel = isInvoice ? "Invoice Date" : "Quotation Date";
   const rightLabel = isInvoice ? "Due Date" : "Valid Until";
   const rightValue = isInvoice ? doc.dueDate : doc.validUntil;
@@ -323,7 +326,22 @@ export default function PrintDocument({
               </>
             ) : (
               isInvoice && (
-                <TotalRow label="Amount Due" value={money(doc.total)} bold />
+                <>
+                  {partPaid > 0 && (
+                    <div
+                      className="flex justify-between px-3 py-2 italic"
+                      style={{ border: `1px solid ${BORDER}`, color: MUTED }}
+                    >
+                      <span>Amount Paid</span>
+                      <span>{money(partPaid)}</span>
+                    </div>
+                  )}
+                  <TotalRow
+                    label="Amount Due"
+                    value={money(invoiceBalance(doc.total, partPaid))}
+                    bold
+                  />
+                </>
               )
             )}
           </div>

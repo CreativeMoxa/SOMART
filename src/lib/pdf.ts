@@ -10,6 +10,7 @@ import {
   INK,
   MUTED,
 } from "@/lib/pdfChrome";
+import { invoiceBalance } from "@/lib/invoiceStatus";
 
 // One-click PDF download for invoices/quotations, generated fully client-side
 // to match the branded template (grey corner curves, tagline+logo header,
@@ -27,6 +28,7 @@ export type PdfDocument = {
   discount: number;
   tax: number;
   total: number;
+  amountPaid?: number; // part-payment received so far
   status: string;
   dueDate?: string;
   validUntil?: string;
@@ -254,7 +256,9 @@ export async function downloadDocumentPdf(
     });
     drawTotalRow("Amount Due", money(0), { bold: true });
   } else if (kind === "invoice") {
-    drawTotalRow("Amount Due", money(doc.total), { bold: true });
+    const paid = doc.amountPaid ?? 0;
+    if (paid > 0) drawTotalRow("Amount Paid", money(paid), { italic: true });
+    drawTotalRow("Amount Due", money(invoiceBalance(doc.total, paid)), { bold: true });
   }
 
   // Payment info (left), aligned near the top of the totals box.
