@@ -85,7 +85,7 @@ export default async function InvoicePrintPage({
       <div className="mb-6 flex justify-end print:hidden">
         <PrintButton auto={auto === "1"} />
       </div>
-      <div className="overflow-hidden rounded-2xl border border-line">
+      <div className="mx-auto max-w-[822px] overflow-hidden rounded-2xl border border-line">
         <PrintDocument
           doc={doc}
           title="Invoice"

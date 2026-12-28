@@ -1,5 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 
+import FitToScreen from "@/components/admin/FitToScreen";
+
 type LineItem = { name: string; price: number; qty: number };
 
 export type PrintableDoc = {
@@ -49,6 +51,31 @@ const BAND = "#eef0fc";
 const DECOR = "#ebe9fb";
 const AMOUNT_BG = "#f3f4fc";
 
+// Print / Save as PDF: exactly one A4 sheet for a normal invoice. The page itself
+// has no margin (so the curves reach the paper edge and the browser adds no date
+// or web address), and everything the admin screen puts around the document is
+// flattened. Long documents keep the same top and bottom space on every page.
+const PRINT_CSS = `@media print {
+  @page { size: A4 portrait; margin: 0; }
+  html, body { display: block !important; min-height: 0 !important; background: #fff !important; }
+  main, main *:has(.print-doc) {
+    display: block !important; margin: 0 !important; padding: 0 !important;
+    border: 0 !important; border-radius: 0 !important;
+    min-width: 0 !important; max-width: none !important;
+    overflow: visible !important; zoom: 1 !important;
+  }
+  .print-doc {
+    box-sizing: border-box; width: 210mm; max-width: none !important;
+    min-height: 296.5mm !important; margin: 0 !important; overflow: visible !important;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  }
+  .print-doc .decor-bottom { position: fixed; }
+  .print-doc tr, .print-doc .keep-together { break-inside: avoid; }
+  .print-doc .doc-footer { break-before: avoid; }
+  .print-doc.many-items td, .print-doc.many-items th { padding-top: 8px; padding-bottom: 8px; }
+  .print-doc.many-items .doc-footer { margin-top: 24px; }
+}`;
+
 export default function PrintDocument({
   doc,
   business,
@@ -66,17 +93,24 @@ export default function PrintDocument({
   const rightLabel = isInvoice ? "Due Date" : "Valid Until";
   const rightValue = isInvoice ? doc.dueDate : doc.validUntil;
   const hasBreakdown = doc.discount > 0 || doc.tax > 0;
+  // Up to 10 items still fit one printed sheet, with slightly tighter rows.
+  const manyItems = doc.items.length > 4;
+  const onePage = doc.items.length <= 10;
 
   return (
+    <FitToScreen width={820}>
     <div
-      className="relative mx-auto max-w-[820px] overflow-hidden bg-white px-12 py-10"
+      className={`print-doc relative mx-auto max-w-[820px] overflow-hidden bg-white px-12 py-10 ${
+        manyItems ? "many-items" : ""
+      }`}
       style={{
         color: NAVY,
         WebkitPrintColorAdjust: "exact",
         printColorAdjust: "exact",
-        minHeight: "1000px",
+        minHeight: "1160px",
       }}
     >
+      <style>{PRINT_CSS}</style>
       {/* Decorative grey curves */}
       <div
         className="pointer-events-none absolute"
@@ -89,28 +123,30 @@ export default function PrintDocument({
           background: DECOR,
         }}
       />
-      <div
-        className="pointer-events-none absolute"
-        style={{
-          bottom: "-150px",
-          left: "-120px",
-          width: "300px",
-          height: "280px",
-          borderRadius: "50%",
-          background: DECOR,
-        }}
-      />
-      <div
-        className="pointer-events-none absolute"
-        style={{
-          bottom: "-170px",
-          right: "-60px",
-          width: "420px",
-          height: "300px",
-          borderRadius: "50%",
-          background: DECOR,
-        }}
-      />
+      <div className="decor-bottom pointer-events-none absolute inset-x-0 bottom-0 h-[130px] overflow-hidden">
+        <div
+          className="absolute"
+          style={{
+            top: 0,
+            left: "-120px",
+            width: "300px",
+            height: "280px",
+            borderRadius: "50%",
+            background: DECOR,
+          }}
+        />
+        <div
+          className="absolute"
+          style={{
+            top: 0,
+            right: "-60px",
+            width: "420px",
+            height: "300px",
+            borderRadius: "50%",
+            background: DECOR,
+          }}
+        />
+      </div>
 
       <div className="relative">
         {/* Header: tagline (left) + logo mark & location (right) */}
@@ -245,7 +281,7 @@ export default function PrintDocument({
         </div>
 
         {/* Payment info (left) + totals box (right) */}
-        <div className="mt-5 flex items-start justify-between gap-6">
+        <div className="keep-together mt-5 flex items-start justify-between gap-6">
           <div className="text-sm">
             <p>
               Payment Communication: <strong>{doc.saleNumber || doc.number}</strong>
@@ -303,14 +339,17 @@ export default function PrintDocument({
         )}
 
         {/* Footer */}
-        <div className="mt-20 text-center text-sm" style={{ color: MUTED }}>
+        <div className="doc-footer keep-together mt-20 text-center text-sm" style={{ color: MUTED }}>
           {business.invoiceFooter && <p>{business.invoiceFooter}</p>}
-          <p className="mt-1" style={{ color: "#9a9a9a" }}>
-            Page 1 / 1
-          </p>
+          {onePage && (
+            <p className="mt-1" style={{ color: "#9a9a9a" }}>
+              Page 1 / 1
+            </p>
+          )}
         </div>
       </div>
     </div>
+    </FitToScreen>
   );
 }
 
