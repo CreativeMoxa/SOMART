@@ -42,3 +42,6 @@ next-env.d.ts
 .claude/settings.local.json
 __pycache__/
 *.pyc
+
+# separate project kept in this folder, not part of the site
+/ai video editor/
