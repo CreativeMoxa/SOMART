@@ -96,8 +96,8 @@ export default async function MarketingPage() {
           </p>
           <h1 className="mt-1 text-3xl font-semibold">Where Customers Come From</h1>
           <p className="mt-1 text-sm text-muted">
-            Every sale and invoice records a customer type (Walk-in, Facebook, TikTok, No
-            Ads). This report shows which channel actually brings in money.
+            Every sale and invoice records a customer type (Walk-in, Facebook, TikTok,
+            WhatsApp Status, No Ads). This report shows which channel actually brings in money.
           </p>
         </div>
         <MarketingExport rows={rows} companyName={settings.companyName || "SOMART"} />
