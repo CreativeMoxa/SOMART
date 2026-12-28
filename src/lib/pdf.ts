@@ -5,6 +5,7 @@ import autoTable from "jspdf-autotable";
 import {
   drawDecor,
   drawHeader,
+  brandOf,
   drawFooter,
   BAND_GREY,
   INK,
@@ -71,18 +72,10 @@ export async function downloadDocumentPdf(
   const margin = 40;
 
   drawDecor(pdf, pageWidth, pageHeight);
-  await drawHeader(pdf, {
-    pageWidth,
-    margin,
-    tagline: business.tagline || business.companyName,
-    location: business.address,
-    phone: business.phone,
-    website: business.website,
-    contactStack: true,
-  });
+  const top = await drawHeader(pdf, { pageWidth, margin, ...brandOf(business) });
 
   // Customer block (left) + document title (right).
-  const blockY = 176;
+  const blockY = top + 6;
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(11);
   pdf.setTextColor(...INK);
@@ -103,7 +96,7 @@ export async function downloadDocumentPdf(
   });
 
   // Date band (full-width soft-grey rounded panel).
-  const bandY = 214;
+  const bandY = blockY + 38;
   const bandH = 48;
   pdf.setFillColor(...BAND_GREY);
   pdf.roundedRect(margin, bandY, pageWidth - margin * 2, bandH, 5, 5, "F");

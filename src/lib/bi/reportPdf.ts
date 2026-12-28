@@ -2,7 +2,7 @@
 
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import { INK, MUTED, loadImageData } from "@/lib/pdfChrome";
+import { INK, MUTED, drawBrandBanner, brandOf } from "@/lib/pdfChrome";
 import { savePdf, type PdfBusiness } from "@/lib/export";
 import type { BIBar, BIInsight, BIKpi, BIReport, BITable } from "./types";
 
@@ -18,20 +18,12 @@ export async function exportBIReportPdf(report: BIReport, business: PdfBusiness 
   const M = 42;
   const s: State = { pdf, y: 0, W, H, M, page: 0 };
 
-  const logo = await loadImageData(business.elementLogoUrl || "/logo-mark-navy.png");
-
   // ── Cover page ──────────────────────────────────────────────────────────────
-  pdf.setFillColor(...LAV2);
-  pdf.rect(0, 0, W, 220, "F");
-  if (logo) pdf.addImage(logo.dataUrl, "PNG", W / 2 - 34, 70, 68, 68);
-  pdf.setFont("helvetica", "bold");
-  pdf.setTextColor(...INK);
-  pdf.setFontSize(13);
-  pdf.text((report.meta.company || "SOMART").toUpperCase(), W / 2, 168, { align: "center" });
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(9);
-  pdf.setTextColor(...MUTED);
-  pdf.text(business.tagline || "", W / 2, 184, { align: "center" });
+  // SOMART brand banner (logo, name, location / website / phone).
+  await drawBrandBanner(pdf, W, {
+    ...brandOf(business),
+    companyName: report.meta.company || business.companyName,
+  });
 
   pdf.setFont("helvetica", "bold");
   pdf.setTextColor(...INK);

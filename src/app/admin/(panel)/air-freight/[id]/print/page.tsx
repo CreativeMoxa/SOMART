@@ -39,6 +39,8 @@ export default async function AirFreightPrintPage({
             phone: settings.phone,
             email: settings.email,
             invoiceFooter: settings.invoiceFooter,
+            website: settings.website,
+            elementLogoUrl: settings.elementLogoUrl,
           }}
         />
       </div>

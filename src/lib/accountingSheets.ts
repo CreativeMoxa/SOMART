@@ -3,6 +3,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { savePdf } from "@/lib/export";
+import { drawBrandBanner, brandOf, INK as NAVY, type BrandInfo } from "@/lib/pdfChrome";
 
 // Client-side generators for the three BLANK accounting sheets. They build a
 // real A4 PDF file and download it immediately — no print dialog.
@@ -11,54 +12,26 @@ const INK: [number, number, number] = [17, 17, 17];
 const GREY = 120;
 const M = 28; // page margin (pt)
 
-type Branding = { company: string; logo: { data: string; fmt: "PNG" | "JPEG" } | null };
-
-async function loadLogo(url: string): Promise<Branding["logo"]> {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    const data = await new Promise<string>((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result as string);
-      r.onerror = reject;
-      r.readAsDataURL(blob);
-    });
-    const fmt: "PNG" | "JPEG" = /image\/jpe?g/i.test(data) ? "JPEG" : "PNG";
-    return { data, fmt };
-  } catch {
-    return null;
-  }
-}
-
-async function getBranding(): Promise<Branding> {
-  let company = "SOMART";
-  let logoUrl = "/logo-mark-navy.png";
+// Shop details for the brand banner (falls back to the SOMART name only).
+async function getBranding(): Promise<BrandInfo> {
   try {
     const res = await fetch("/api/settings");
-    if (res.ok) {
-      const s = await res.json();
-      company = s.companyName || "SOMART";
-      logoUrl = s.elementLogoUrl || "/logo-mark-navy.png";
-    }
+    if (res.ok) return brandOf(await res.json());
   } catch {
     /* fall back to defaults */
   }
-  return { company, logo: await loadLogo(logoUrl) };
+  return { companyName: "SOMART" };
 }
 
-// Header band; returns the Y below it.
-function header(pdf: jsPDF, b: Branding, title: string): number {
+// SOMART brand banner + sheet title and rule; returns the Y below it.
+// `compact` keeps the banner short for sheets that must fit on one page.
+async function header(pdf: jsPDF, b: BrandInfo, title: string, compact = false): Promise<number> {
   const W = pdf.internal.pageSize.getWidth();
-  const hasLogo = Boolean(b.logo);
-  if (b.logo) pdf.addImage(b.logo.data, b.logo.fmt, M, M, 34, 34);
-  const tx = M + (hasLogo ? 42 : 0);
-  pdf.setFont("helvetica", "bold").setFontSize(15).setTextColor(...INK);
-  pdf.text(b.company, tx, M + 15);
-  pdf.setFont("helvetica", "normal").setFontSize(8.5).setTextColor(90);
-  pdf.text(title.toUpperCase(), tx, M + 29);
-  pdf.setDrawColor(...INK).setLineWidth(1.1).line(M, M + 42, W - M, M + 42);
-  return M + 42;
+  const top = await drawBrandBanner(pdf, W, b, { compact });
+  pdf.setFont("helvetica", "bold").setFontSize(compact ? 11 : 13).setTextColor(...NAVY);
+  pdf.text(title.toUpperCase(), M, top + 4);
+  pdf.setDrawColor(...NAVY).setLineWidth(1.1).line(M, top + 10, W - M, top + 10);
+  return top + 10;
 }
 
 // A "Label: ____" blank; the line runs to endX.
@@ -95,12 +68,12 @@ export async function downloadWeeklySheet() {
   const b = await getBranding();
   const pdf = new jsPDF({ unit: "pt", format: "a4", orientation: "portrait" });
   const W = pdf.internal.pageSize.getWidth();
-  let y = header(pdf, b, "Weekly Accounting Sheet") + 18;
-
-  labelBlank(pdf, W - M - 190, M + 12, "Week Starting:", W - M);
-  labelBlank(pdf, W - M - 190, M + 25, "Week Ending:", W - M);
+  let y = (await header(pdf, b, "Weekly Accounting Sheet")) + 18;
 
   labelBlank(pdf, M, y, "Opening Balance:", M + 220);
+  labelBlank(pdf, W - M - 190, y, "Week Starting:", W - M);
+  y += 16;
+  labelBlank(pdf, W - M - 190, y, "Week Ending:", W - M);
   y += 16;
 
   autoTable(pdf, {
@@ -155,7 +128,7 @@ export async function downloadMonthlySheet() {
   const all = Array.from({ length: daysInMonth }, (_, i) => i + 1);
   const mid = Math.ceil(daysInMonth / 2);
 
-  let y = header(pdf, b, "Monthly Accounting Sheet") + 14;
+  let y = (await header(pdf, b, "Monthly Accounting Sheet")) + 14;
   pdf.setFont("helvetica", "normal").setFontSize(9).setTextColor(...INK);
   pdf.text(`Month: ${MONTHS[now.getMonth()]}    Year: ${now.getFullYear()}`, M, y);
   labelBlank(pdf, W - M - 210, y, "Opening Balance:", W - M);
@@ -169,14 +142,17 @@ export async function downloadMonthlySheet() {
     body: all.slice(0, mid).map((d) => [String(d), "", "", ""]),
     ...tableStyles(15),
   });
+  // @ts-expect-error autoTable augments the instance
+  const leftEnd: number = pdf.lastAutoTable.finalY;
   autoTable(pdf, {
     startY, margin: { left: M + half + 14 }, tableWidth: half,
     head: [["Date", "Income", "Expenses", "Net Balance"]],
     body: all.slice(mid).map((d) => [String(d), "", "", ""]),
     ...tableStyles(15),
   });
+  // Continue below the taller of the two tables (the left one has the extra day).
   // @ts-expect-error autoTable augments the instance
-  y = pdf.lastAutoTable.finalY + 22;
+  y = Math.max(leftEnd, pdf.lastAutoTable.finalY) + 22;
 
   pdf.setFont("helvetica", "bold").setFontSize(9).setTextColor(...INK);
   pdf.text("MONTHLY TOTALS", M, y);
@@ -217,9 +193,9 @@ export async function downloadCashSheet() {
   const sat = startOfWeek();
   const days = WEEKDAYS.map((name, i) => ({ name, date: ymd(new Date(sat.getTime() + i * 86400000)) }));
 
-  let y = header(pdf, b, "Weekly Daily Cash & Accounting") + 12;
+  let y = (await header(pdf, b, "Weekly Daily Cash & Accounting", true)) + 12;
   pdf.setFont("helvetica", "bold").setFontSize(8.5).setTextColor(...INK);
-  pdf.text(`Week: ${days[0].date}  →  ${days[6].date}`, M, y);
+  pdf.text(`Week: ${days[0].date}  to  ${days[6].date}`, M, y);
   y += 8;
 
   const innerW = W - 2 * M;
