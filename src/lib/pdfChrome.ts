@@ -3,8 +3,8 @@
 import type { jsPDF } from "jspdf";
 
 // Shared visual language for every generated PDF (invoices, quotations, and
-// reports) so they all match the SOMART letterhead: a lavender brand banner
-// (logo, name, contact lines), soft lavender corners, and a centered footer.
+// reports) so they all match the branded template: soft grey decorative
+// corners, a tagline + logo header, and a centered thank-you footer.
 
 // Brand document palette — deep navy ink with soft lavender accents. (Names
 // kept for compatibility; the decor/band greys are now lavender.)
@@ -70,10 +70,12 @@ export async function loadImageData(
   }
 }
 
-// Soft lavender organic curves in the bottom corners (the brand banner covers
-// the top). Drawn first so all content paints on top.
+// Soft grey organic curves in the top-right and bottom corners. Drawn first so
+// all content paints on top.
 export function drawDecor(pdf: jsPDF, pageWidth: number, pageHeight: number) {
   pdf.setFillColor(...DECOR_GREY);
+  // Top-right sweep.
+  pdf.ellipse(pageWidth - 80, -6, 330, 150, "F");
   // Bottom-left and bottom-right corners.
   pdf.ellipse(10, pageHeight + 10, 150, 85, "F");
   pdf.ellipse(pageWidth - 20, pageHeight + 24, 190, 105, "F");
@@ -91,7 +93,7 @@ function contactBadgeSvg(kind: ContactIcon): string {
       ? '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.4-1.2a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z"/>'
       : '<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c2.7 2.7 4 6 4 9.5s-1.3 6.8-4 9.5c-2.7-2.7-4-6-4-9.5s1.3-6.8 4-9.5Z"/>';
   const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96">' +
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="48" height="48">' +
     '<circle cx="12" cy="12" r="12" fill="#16225c"/>' +
     '<g transform="translate(12 12) scale(0.52) translate(-12 -12)" fill="none" stroke="#fff" ' +
     'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
@@ -100,125 +102,89 @@ function contactBadgeSvg(kind: ContactIcon): string {
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
 
-// Business details shown in the brand banner. Pass the shop's Settings values.
-export type BrandInfo = {
-  companyName?: string;
-  location?: string;
-  phone?: string;
-  website?: string;
-  logoUrl?: string;
-};
-
-// Pick the banner fields from a business/settings object.
-export function brandOf(b: {
-  companyName?: string;
-  address?: string;
-  phone?: string;
-  website?: string;
-  elementLogoUrl?: string;
-}): BrandInfo {
-  return {
-    companyName: b.companyName,
-    location: b.address,
-    phone: b.phone,
-    website: b.website,
-    logoUrl: b.elementLogoUrl,
-  };
-}
-
-// Brand banner (matches the SOMART letterhead): a full-width soft-lavender band
-// with a gently curved bottom edge. Centered inside it: the navy logo mark, the
-// company name in bold navy, then location / website / phone lines, each led by
-// a navy round icon. `compact` is a short single-row version for dense one-page
-// forms. Returns the y where page content can safely begin.
-export async function drawBrandBanner(
-  pdf: jsPDF,
-  pageWidth: number,
-  info: BrandInfo,
-  opts: { compact?: boolean } = {}
-): Promise<number> {
-  const compact = Boolean(opts.compact);
-  const cx = pageWidth / 2;
-  const name = (info.companyName || "SOMART").toUpperCase();
-  const lines: { text: string; kind: ContactIcon }[] = [];
-  if (info.location) lines.push({ text: info.location, kind: "location" });
-  if (info.website) lines.push({ text: info.website, kind: "website" });
-  if (info.phone) lines.push({ text: info.phone, kind: "phone" });
-
-  const logoSize = compact ? 30 : 60;
-  const logoY = compact ? 12 : 22;
-  const nameSize = compact ? 15 : 26;
-  const nameY = logoY + logoSize + (compact ? 15 : 28);
-  const textSize = compact ? 8.5 : 11.5;
-  const iconSize = compact ? 10 : 16;
-  const iconGap = compact ? 4 : 7;
-  const firstLineY = nameY + (compact ? 16 : 26);
-  const step = 21;
-
-  // Layout first so the band can be sized to its content.
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(textSize);
-  const widths = lines.map((l) => iconSize + iconGap + pdf.getTextWidth(l.text));
-  const lastY = lines.length === 0 ? nameY : compact ? firstLineY : firstLineY + step * (lines.length - 1);
-  const bandBottom = lastY + (compact ? 12 : 18);
-  const dip = compact ? 9 : 18;
-
-  // Band + curved lower edge (deepest a little right of center, like the letterhead).
-  pdf.setFillColor(...DECOR_GREY);
-  pdf.rect(0, 0, pageWidth, bandBottom, "F");
-  pdf.ellipse(pageWidth * 0.58, bandBottom, pageWidth * 0.8, dip, "F");
-
-  const mark = await loadImageData(info.logoUrl || "/logo-mark-navy.png");
-  if (mark) {
-    const w = logoSize * (mark.width / mark.height || 1);
-    pdf.addImage(mark.dataUrl, "PNG", cx - w / 2, logoY, w, logoSize);
-  }
-
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(nameSize);
-  pdf.setTextColor(...INK);
-  pdf.text(name, cx, nameY, { align: "center" });
-
-  const drawLine = async (l: (typeof lines)[number], x: number, y: number) => {
-    const badge = await loadImageData(contactBadgeSvg(l.kind));
-    if (badge) pdf.addImage(badge.dataUrl, "PNG", x, y - iconSize * 0.78, iconSize, iconSize);
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(textSize);
-    pdf.setTextColor(...MUTED);
-    pdf.text(l.text, x + iconSize + iconGap, y);
-  };
-
-  if (compact) {
-    // One centered row: icon text · icon text · icon text.
-    const sep = 18;
-    const total = widths.reduce((a, w) => a + w, 0) + sep * Math.max(0, lines.length - 1);
-    let x = cx - total / 2;
-    for (let i = 0; i < lines.length; i++) {
-      await drawLine(lines[i], x, firstLineY);
-      x += widths[i] + sep;
-    }
-  } else {
-    for (let i = 0; i < lines.length; i++) {
-      await drawLine(lines[i], cx - widths[i] / 2, firstLineY + step * i);
-    }
-  }
-
-  return bandBottom + dip + (compact ? 10 : 16);
-}
-
-// Page header used by every generated PDF — now always the brand banner.
-// (`tagline`/`contactStack` are accepted for older callers but no longer used.)
+// Header band. Two layouts share this helper:
+//  • Reports (default): tagline top-left, logo + single location line top-right.
+//  • Branded invoices/quotations (`contactStack`): logo centered at the top of a
+//    locked group in the top-right corner, with address / phone / website lines
+//    stacked beneath it, each led by a navy circular icon.
+// Returns the y baseline where page content can safely begin.
 export async function drawHeader(
   pdf: jsPDF,
-  opts: BrandInfo & {
+  opts: {
     pageWidth: number;
-    margin?: number;
+    margin: number;
     tagline?: string;
+    location?: string;
+    phone?: string;
+    website?: string;
     contactStack?: boolean;
-    compact?: boolean;
   }
 ): Promise<number> {
-  return drawBrandBanner(pdf, opts.pageWidth, opts, { compact: opts.compact });
+  const { pageWidth, margin, tagline, location, phone, website, contactStack } =
+    opts;
+
+  if (tagline) {
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(10);
+    pdf.setTextColor(...INK);
+    pdf.text(tagline, margin, 46);
+  }
+
+  // Navy logo on a transparent background (matches the branded documents).
+  const mark = await loadImageData("/logo-mark-navy.png");
+  const size = 42;
+
+  if (contactStack) {
+    // Build the locked contact group, then center the logo above it.
+    const lines: { text: string; kind: ContactIcon }[] = [];
+    if (location) lines.push({ text: location, kind: "location" });
+    if (phone) lines.push({ text: phone, kind: "phone" });
+    if (website) lines.push({ text: website, kind: "website" });
+
+    const iconSize = 12;
+    const gap = 5;
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(9);
+    let maxW = size; // never narrower than the logo
+    for (const l of lines) {
+      maxW = Math.max(maxW, iconSize + gap + pdf.getTextWidth(l.text));
+    }
+    const rightEdge = pageWidth - margin;
+    const centerX = rightEdge - maxW / 2;
+
+    const logoY = 26;
+    if (mark) pdf.addImage(mark.dataUrl, "PNG", centerX - size / 2, logoY, size, size);
+
+    let ly = logoY + size + 16; // baseline of the first contact line
+    for (const l of lines) {
+      const lineW = iconSize + gap + pdf.getTextWidth(l.text);
+      const startX = centerX - lineW / 2;
+      const badge = await loadImageData(contactBadgeSvg(l.kind));
+      if (badge) {
+        pdf.addImage(badge.dataUrl, "PNG", startX, ly - iconSize + 2.5, iconSize, iconSize);
+      }
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+      pdf.setTextColor(...MUTED);
+      pdf.text(l.text, startX + iconSize + gap, ly);
+      ly += 16;
+    }
+    return Math.max(118, ly);
+  }
+
+  // Default (report) layout: logo top-right, single location line beneath it.
+  const logoX = pageWidth - margin - size;
+  if (mark) {
+    pdf.addImage(mark.dataUrl, "PNG", logoX, 30, size, size);
+  }
+  if (location) {
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(9);
+    pdf.setTextColor(...MUTED);
+    pdf.text(location, pageWidth - margin, 30 + size + 14, { align: "right" });
+  }
+
+  return 118;
 }
 
 // Centered thank-you footer + page number, drawn on every page.

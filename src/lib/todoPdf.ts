@@ -2,7 +2,7 @@
 
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import { drawDecor, drawHeader, drawFooter, brandOf, INK, MUTED } from "@/lib/pdfChrome";
+import { drawDecor, drawHeader, drawFooter, INK, MUTED } from "@/lib/pdfChrome";
 import { savePdf, type PdfBusiness } from "@/lib/export";
 import {
   TODO_TYPE_LABELS,
@@ -41,12 +41,17 @@ export async function exportTodoPdf(todo: TodoForPdf, business: PdfBusiness) {
   const margin = 40;
 
   drawDecor(pdf, pageWidth, pageHeight);
-  const top = await drawHeader(pdf, { pageWidth, margin, ...brandOf(business) });
+  await drawHeader(pdf, {
+    pageWidth,
+    margin,
+    tagline: business.tagline || business.companyName,
+    location: business.address,
+  });
 
   const prog = todoProgress(todo.items);
   const status = todoStatus(todo);
 
-  let y = top;
+  let y = 150;
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(9);
   pdf.setTextColor(...MUTED);

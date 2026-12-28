@@ -3,7 +3,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
-import { drawDecor, drawHeader, drawFooter, brandOf, INK, MUTED } from "@/lib/pdfChrome";
+import { drawDecor, drawHeader, drawFooter, INK, MUTED } from "@/lib/pdfChrome";
 
 // Shared client-side export helpers: Excel (.xlsx) and presentation-ready PDF
 // that matches the branded invoice template (grey corner curves, tagline+logo
@@ -72,12 +72,17 @@ export async function exportPdf({
   const pageHeight = pdf.internal.pageSize.getHeight();
   const margin = 40;
 
-  // Branded chrome: lavender corners + SOMART brand banner.
+  // Branded chrome: grey corner curves + tagline/logo/location header.
   drawDecor(pdf, pageWidth, pageHeight);
-  const top = await drawHeader(pdf, { pageWidth, margin, ...brandOf(business) });
+  await drawHeader(pdf, {
+    pageWidth,
+    margin,
+    tagline: business.tagline || business.companyName,
+    location: business.address,
+  });
 
   // Report title (left) + subtitle & generated date (right).
-  const titleY = top + 6;
+  const titleY = 176;
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(20);
   pdf.setTextColor(...INK);

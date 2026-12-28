@@ -1,4 +1,4 @@
-import BrandBanner from "@/components/admin/BrandBanner";
+/* eslint-disable @next/next/no-img-element */
 
 type LineItem = { name: string; price: number; qty: number };
 
@@ -77,7 +77,18 @@ export default function PrintDocument({
         minHeight: "1000px",
       }}
     >
-      {/* Decorative lavender corner curves */}
+      {/* Decorative grey curves */}
+      <div
+        className="pointer-events-none absolute"
+        style={{
+          top: "-160px",
+          right: "-120px",
+          width: "540px",
+          height: "320px",
+          borderRadius: "50%",
+          background: DECOR,
+        }}
+      />
       <div
         className="pointer-events-none absolute"
         style={{
@@ -102,18 +113,70 @@ export default function PrintDocument({
       />
 
       <div className="relative">
-        {/* SOMART letterhead banner (edge to edge) */}
-        <BrandBanner
-          bleedClassName="-mx-12 -mt-10"
-          companyName={business.companyName}
-          address={business.address}
-          website={business.website}
-          phone={business.phone}
-          logoUrl={business.elementLogoUrl}
-        />
+        {/* Header: tagline (left) + logo mark & location (right) */}
+        <div className="flex items-start justify-between gap-6">
+          <p className="max-w-[55%] text-sm font-bold">
+            {business.tagline || business.companyName}
+          </p>
+          {/* Logo centered above the locked address / phone / website group */}
+          <div className="flex flex-col items-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={business.elementLogoUrl || "/logo-mark-navy.png"}
+              alt={business.companyName}
+              width={48}
+              height={48}
+              className="object-contain"
+              style={{ background: "transparent" }}
+            />
+            <div className="mt-2 space-y-1.5">
+              {business.address && (
+                <div className="flex items-center justify-center gap-1.5">
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-full"
+                    style={{ background: NAVY }}
+                  >
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                      <circle cx="12" cy="10" r="2.5" />
+                    </svg>
+                  </span>
+                  <span className="text-sm" style={{ color: MUTED }}>{business.address}</span>
+                </div>
+              )}
+              {business.phone && (
+                <div className="flex items-center justify-center gap-1.5">
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-full"
+                    style={{ background: NAVY }}
+                  >
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.4-1.2a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z" />
+                    </svg>
+                  </span>
+                  <span className="text-sm" style={{ color: MUTED }}>{business.phone}</span>
+                </div>
+              )}
+              {business.website && (
+                <div className="flex items-center justify-center gap-1.5">
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-full"
+                    style={{ background: NAVY }}
+                  >
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="12" cy="12" r="9.5" />
+                      <path d="M2.5 12h19M12 2.5c2.7 2.7 4 6 4 9.5s-1.3 6.8-4 9.5c-2.7-2.7-4-6-4-9.5s1.3-6.8 4-9.5Z" />
+                    </svg>
+                  </span>
+                  <span className="text-sm" style={{ color: MUTED }}>{business.website}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
 
         {/* Customer block (left) + document title (right) */}
-        <div className="mt-4 flex items-start justify-between gap-6">
+        <div className="mt-14 flex items-start justify-between gap-6">
           <div>
             <p className="text-base">{doc.customerName}</p>
             {doc.customerAddress && (

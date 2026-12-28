@@ -2,7 +2,7 @@
 
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import { drawDecor, drawHeader, drawFooter, brandOf, INK, MUTED } from "@/lib/pdfChrome";
+import { drawDecor, drawHeader, drawFooter, INK, MUTED } from "@/lib/pdfChrome";
 import { savePdf, type PdfBusiness } from "@/lib/export";
 import { TASK_STATUS_LABELS, PRIORITY_LABELS, CHECKLIST_STATUS_LABELS, type TaskStatus, type Priority, type ChecklistStatus } from "@/lib/taskManager";
 
@@ -46,9 +46,14 @@ export async function exportTasksPdf(
   const margin = 40;
 
   drawDecor(pdf, pageWidth, pageHeight);
-  const top = await drawHeader(pdf, { pageWidth, margin, ...brandOf(business) });
+  await drawHeader(pdf, {
+    pageWidth,
+    margin,
+    tagline: business.tagline || business.companyName,
+    location: business.address,
+  });
 
-  const titleY = top + 6;
+  const titleY = 176;
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(20);
   pdf.setTextColor(...INK);
@@ -151,19 +156,23 @@ export async function exportEmployeeTaskReport(
   const margin = 40;
 
   drawDecor(pdf, pageWidth, pageHeight);
-  const top = await drawHeader(pdf, { pageWidth, margin, ...brandOf(business) });
+  await drawHeader(pdf, {
+    pageWidth,
+    margin,
+    tagline: business.tagline || business.companyName,
+    location: business.address,
+  });
 
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(20);
   pdf.setTextColor(...INK);
-  const titleY = top + 6;
-  pdf.text("Employee Task Report", margin, titleY);
+  pdf.text("Employee Task Report", margin, 176);
   pdf.setFontSize(9.5);
   pdf.setTextColor(...MUTED);
   pdf.text(
     `Generated ${new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}`,
     pageWidth - margin,
-    titleY,
+    176,
     { align: "right" }
   );
 
@@ -173,7 +182,7 @@ export async function exportEmployeeTaskReport(
     return margin + 20;
   };
 
-  let y = titleY + 24;
+  let y = 200;
   for (const g of groups) {
     if (y > pageHeight - 140) y = newPage();
 
@@ -266,10 +275,14 @@ export async function exportBlankPlanningSheet(business: PdfBusiness) {
   const margin = 40;
 
   drawDecor(pdf, pageWidth, pageHeight);
-  // Short banner so the 12 handwriting rows fit on one landscape page.
-  const top = await drawHeader(pdf, { pageWidth, margin, compact: true, ...brandOf(business) });
+  await drawHeader(pdf, {
+    pageWidth,
+    margin,
+    tagline: business.tagline || business.companyName,
+    location: business.address,
+  });
 
-  const titleY = top + 2;
+  const titleY = 172;
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(19);
   pdf.setTextColor(...INK);
@@ -297,17 +310,14 @@ export async function exportBlankPlanningSheet(business: PdfBusiness) {
   const goalLabelW = pdf.getTextWidth("Main Goal for the Week: ");
   pdf.line(margin + goalLabelW, goalY + 2, pageWidth - margin, goalY + 2);
 
-  // Large blank table with tall rows for handwriting, sized to fill the page
-  // down to the footer (max 30pt per row).
-  const tableTop = goalY + 18;
-  const rowH = Math.min(30, Math.floor((pageHeight - 70 - tableTop - 22) / 12));
+  // Large blank table with tall rows for handwriting.
   autoTable(pdf, {
-    startY: tableTop,
+    startY: goalY + 18,
     margin: { left: margin, right: margin, bottom: 60 },
     head: [["Task", "Assigned To", "Priority", "Due Date", "Status", "Notes"]],
     body: Array.from({ length: 12 }, () => ["", "", "", "", "", ""]),
     theme: "grid",
-    styles: { font: "helvetica", fontSize: 10, minCellHeight: rowH, cellPadding: 6, lineColor: [150, 150, 150], lineWidth: 0.6 },
+    styles: { font: "helvetica", fontSize: 10, minCellHeight: 30, cellPadding: 6, lineColor: [150, 150, 150], lineWidth: 0.6 },
     headStyles: { fillColor: INK, textColor: 255, fontStyle: "normal", minCellHeight: 22 },
     columnStyles: {
       0: { cellWidth: 220 },

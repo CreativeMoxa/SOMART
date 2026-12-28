@@ -1,4 +1,4 @@
-import BrandBanner from "@/components/admin/BrandBanner";
+import Image from "next/image";
 import {
   FREIGHT_META,
   SHIPMENT_STATUS_LABELS,
@@ -37,8 +37,6 @@ type Business = {
   phone: string;
   email: string;
   invoiceFooter: string;
-  website?: string;
-  elementLogoUrl?: string;
 };
 
 function money(n: number) {
@@ -55,20 +53,23 @@ export default function ShipmentPrint({
   const meta = FREIGHT_META[shipment.freightType];
   return (
     <div className="mx-auto max-w-2xl bg-white p-10 text-black print:p-0">
-      {/* SOMART letterhead banner (edge to edge) */}
-      <BrandBanner
-        bleedClassName="-mx-10 -mt-10 print:mx-0 print:mt-0"
-        companyName={business.companyName}
-        address={business.address}
-        website={business.website}
-        phone={business.phone}
-        logoUrl={business.elementLogoUrl}
-      />
-
-      <div className="mt-2 flex items-start justify-between border-b-2 pb-5" style={{ borderColor: "#16225c" }}>
-        <div className="text-sm text-neutral-600">{business.email}</div>
+      <div className="flex items-start justify-between border-b-2 border-black pb-6">
+        <div>
+          <Image
+            src="/logo-wordmark.jpeg"
+            alt={business.companyName}
+            width={150}
+            height={36}
+            style={{ filter: "invert(1)" }}
+          />
+          <p className="mt-2 text-sm text-neutral-600">
+            {business.address && <>{business.address}<br /></>}
+            {business.phone && <>{business.phone}<br /></>}
+            {business.email}
+          </p>
+        </div>
         <div className="text-right">
-          <h1 className="text-2xl font-bold uppercase tracking-wide" style={{ color: "#16225c" }}>{meta.label}</h1>
+          <h1 className="text-2xl font-bold uppercase tracking-wide">{meta.label}</h1>
           <p className="mt-1 font-mono text-lg">{shipment.number}</p>
           <p className="mt-1 text-sm capitalize text-neutral-600">
             Status: {SHIPMENT_STATUS_LABELS[shipment.status]}
