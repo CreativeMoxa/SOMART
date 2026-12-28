@@ -16,13 +16,13 @@ export async function GET(req: NextRequest) {
   try {
     await connectDB();
     const status = req.nextUrl.searchParams.get("status");
-    const limit = Math.min(5000, Number(req.nextUrl.searchParams.get("limit")) || 500);
+    // Returns every invoice by default (the Invoices screen filters and searches
+    // client-side, so it needs the full history). Pass ?limit=N for a bounded page.
+    const limit = Math.max(0, Math.floor(Number(req.nextUrl.searchParams.get("limit")) || 0));
     const filter = status ? { status } : {};
-    const invoices = await Invoice.find(filter)
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .batchSize(limit)
-      .lean();
+    const q = Invoice.find(filter).sort({ createdAt: -1 });
+    if (limit > 0) q.limit(limit).batchSize(limit);
+    const invoices = await q.lean();
 
     // Attach the connected sale's number (for the "Payment Communication" line
     // on the PDF) in a single extra lookup rather than per-row populate.

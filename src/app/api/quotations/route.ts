@@ -13,13 +13,13 @@ export async function GET(req: NextRequest) {
   try {
     await connectDB();
     const status = req.nextUrl.searchParams.get("status");
-    const limit = Math.min(5000, Number(req.nextUrl.searchParams.get("limit")) || 500);
+    // Returns every quotation by default (the screen filters client-side).
+    // Pass ?limit=N for a bounded page.
+    const limit = Math.max(0, Math.floor(Number(req.nextUrl.searchParams.get("limit")) || 0));
     const filter = status ? { status } : {};
-    const quotations = await Quotation.find(filter)
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .batchSize(limit)
-      .lean();
+    const q = Quotation.find(filter).sort({ createdAt: -1 });
+    if (limit > 0) q.limit(limit).batchSize(limit);
+    const quotations = await q.lean();
     return NextResponse.json(quotations);
   } catch (err) {
     console.error("GET /api/quotations failed:", err);
