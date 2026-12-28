@@ -8,7 +8,8 @@ import { PAYMENT_METHODS } from "@/lib/payment";
 // Re-exported for the many modules that import it from here.
 export { PAYMENT_METHODS };
 
-// completed = real sale, inventory deducted; pending = awaiting payment, inventory untouched.
+// completed = real sale (counts as revenue); pending = its invoice is awaiting payment.
+// Inventory follows the invoice, not the sale (see src/lib/invoiceStock.ts).
 export const SALE_STATUSES = ["completed", "pending"] as const;
 
 const saleSchema = new Schema(

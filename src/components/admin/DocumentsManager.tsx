@@ -11,9 +11,10 @@ import { phoneDigits } from "@/lib/phone";
 import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABELS,
-  DEFAULT_PAYMENT_METHOD,
+  DEFAULT_INVOICE_PAYMENT_METHOD,
   normalizePaymentMethod,
 } from "@/lib/payment";
+import { invoiceHoldsStock } from "@/lib/invoiceStatus";
 import {
   CUSTOMER_TYPES,
   CUSTOMER_TYPE_LABELS,
@@ -49,6 +50,7 @@ type Doc = {
   paymentMethod?: string;
   saleId?: string | null;
   saleNumber?: string | null;
+  stockItems?: { productId: string }[]; // products this invoice took out of stock
   dueDate?: string;
   validUntil?: string;
   notes: string;
@@ -179,12 +181,13 @@ export default function DocumentsManager({
   const [amountPaid, setAmountPaid] = useState(""); // invoices: part-payment
   const [docDate, setDocDate] = useState("");
   const [status, setStatus] = useState("draft");
-  // Status as last saved — a paid invoice already moved stock, so its out-of-stock
-  // guard is relaxed (reprints/edits stay allowed).
+  // Status as last saved, and the products the saved invoice already took out of
+  // stock — those lines are never blocked as "out of stock" (reprints/edits).
   const [savedStatus, setSavedStatus] = useState("");
+  const [takenProducts, setTakenProducts] = useState<string[]>([]);
   const [source, setSource] = useState<MarketingSource>("walk-in");
   const [customerType, setCustomerType] = useState<CustomerType>(DEFAULT_CUSTOMER_TYPE);
-  const [paymentMethod, setPaymentMethod] = useState<string>(DEFAULT_PAYMENT_METHOD);
+  const [paymentMethod, setPaymentMethod] = useState<string>(DEFAULT_INVOICE_PAYMENT_METHOD);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const printAfterRef = useRef(false);
@@ -273,9 +276,10 @@ export default function DocumentsManager({
     setDocDate(today());
     setStatus("draft");
     setSavedStatus("");
+    setTakenProducts([]);
     setSource("walk-in");
     setCustomerType(DEFAULT_CUSTOMER_TYPE);
-    setPaymentMethod("cash");
+    setPaymentMethod(DEFAULT_INVOICE_PAYMENT_METHOD);
     setNotes("");
     setEditing("");
     setError(null);
@@ -301,6 +305,7 @@ export default function DocumentsManager({
     setDocDate(doc[cfg.dateField] ?? "");
     setStatus(doc.status);
     setSavedStatus(doc.status);
+    setTakenProducts((doc.stockItems ?? []).map((s) => s.productId));
     setSource(
       MARKETING_SOURCES.includes(doc.source as MarketingSource)
         ? (doc.source as MarketingSource)
@@ -372,13 +377,13 @@ export default function DocumentsManager({
 
   const productById = new Map(products.map((p) => [p._id, p]));
 
-  // Invoice lines whose linked product is out of stock. Printing or paying such
-  // an invoice would sell stock that doesn't exist and corrupt sales + money.
+  // Invoice lines whose linked product is out of stock. Handing over such an
+  // invoice would sell stock that doesn't exist and corrupt sales + money.
   const outOfStockItems =
     kind === "invoice"
       ? items.filter((i) => {
           const p = i.productId ? productById.get(i.productId) : undefined;
-          return p !== undefined && (p.stockQty ?? 0) <= 0;
+          return p !== undefined && (p.stockQty ?? 0) <= 0 && !takenProducts.includes(p._id);
         })
       : [];
   // A paid invoice already deducted stock, so don't block reprinting/editing it.
@@ -493,12 +498,15 @@ export default function DocumentsManager({
     const printAfter = printAfterRef.current;
     printAfterRef.current = false;
 
-    // Block the stock-consuming paths (print, or saving straight to paid) when a
-    // line's product is out of stock — this is what corrupts sales + money.
-    if (kind === "invoice" && stockBlocks && (printAfter || status === "paid")) {
+    // Block the stock-consuming paths (print, paid, or a draft/new invoice going
+    // out as unpaid) when a line's product is out of stock — this is what corrupts
+    // sales + money. A draft can always be saved.
+    const takesStock =
+      status === "paid" || (invoiceHoldsStock(status) && !invoiceHoldsStock(savedStatus));
+    if (kind === "invoice" && stockBlocks && (printAfter || takesStock)) {
       setError(
         `${outOfStockNames} ${outOfStockItems.length === 1 ? "is" : "are"} out of stock — ` +
-          `restock before ${printAfter ? "printing" : "marking this invoice paid"}.`
+          `restock before ${printAfter ? "printing" : `saving this invoice as ${status}`}, or save it as a draft.`
       );
       return;
     }
@@ -1266,9 +1274,13 @@ export default function DocumentsManager({
                     </option>
                   ))}
                 </select>
-                {kind === "invoice" && status === "paid" && (
+                {kind === "invoice" && (
                   <p className="mt-1 text-xs text-emerald-500">
-                    Paid invoices record a sale and deduct stock automatically.
+                    {status === "paid"
+                      ? "Records a sale and deducts stock automatically."
+                      : invoiceHoldsStock(status)
+                        ? "Deducts stock now. The sale is recorded when it is paid."
+                        : "Drafts do not deduct stock."}
                   </p>
                 )}
               </div>
@@ -1332,7 +1344,7 @@ export default function DocumentsManager({
             {kind === "invoice" && stockBlocks && (
               <p className="mt-4 rounded-xl bg-amber-500/10 px-4 py-3 text-sm font-medium text-amber-500">
                 {outOfStockNames} {outOfStockItems.length === 1 ? "is" : "are"} out of
-                stock. Restock before printing or marking this invoice paid — selling
+                stock. Restock first, or save this invoice as a draft — selling
                 unavailable stock corrupts your sales and money records.
               </p>
             )}

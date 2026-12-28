@@ -2,9 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Quotation, QUOTATION_STATUSES } from "@/models/Quotation";
 import { Invoice } from "@/models/Invoice";
+import { Customer } from "@/models/Customer";
+import { Product } from "@/models/Product";
 import { nextNumber } from "@/lib/numbering";
+import { syncInvoiceStock } from "@/lib/invoiceStock";
+import { DEFAULT_INVOICE_PAYMENT_METHOD } from "@/lib/payment";
 import { shapeDocumentPayload, enrichItemsWithProfit } from "@/lib/documents";
 import { isAdmin } from "@/lib/auth";
+
+// Today's date in the shop (UTC+3). The server itself runs on UTC.
+function shopToday() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Mogadishu" });
+}
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -40,11 +49,33 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       if (quotation.invoiceId) {
         return NextResponse.json({ error: "Already converted to an invoice" }, { status: 400 });
       }
+
+      // The invoice is unpaid, so it takes the goods out of stock right away.
+      const productIds = quotation.items.map((i) => i.productId).filter(Boolean);
+      const soldOut = await Product.find({ _id: { $in: productIds }, stockQty: { $lte: 0 } })
+        .select("name")
+        .lean();
+      if (soldOut.length > 0) {
+        const names = soldOut.map((p) => p.name).join(", ");
+        return NextResponse.json(
+          { error: `Out of stock: ${names}. Restock before converting to an invoice.` },
+          { status: 400 }
+        );
+      }
+
+      // City: from the quotation, or from the customer's record if it was blank.
+      let city = quotation.customerAddress ?? "";
+      if (!city.trim() && quotation.customerId) {
+        const customer = await Customer.findById(quotation.customerId).select("address").lean();
+        city = customer?.address ?? "";
+      }
+
       const invoice = await Invoice.create({
         number: await nextNumber(Invoice, "INV"),
         customerId: quotation.customerId,
         customerName: quotation.customerName,
         customerPhone: quotation.customerPhone,
+        customerAddress: city,
         // Line snapshots (cost/profit/category/brand) carry over unchanged.
         items: quotation.items,
         subtotal: quotation.subtotal,
@@ -54,6 +85,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         totalCost: quotation.totalCost ?? 0,
         profit: quotation.profit ?? 0,
         status: "unpaid",
+        // Same default as a new invoice: due the day it is created.
+        dueDate: shopToday(),
+        paymentMethod: DEFAULT_INVOICE_PAYMENT_METHOD,
+        stockItems: [],
         source: quotation.source ?? "walk-in",
         customerType: quotation.customerType ?? "retail",
         notes: quotation.notes,
@@ -61,6 +96,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       quotation.invoiceId = invoice._id;
       quotation.status = "approved";
       await quotation.save();
+      await syncInvoiceStock(invoice);
       return NextResponse.json({ quotation, invoice });
     }
 

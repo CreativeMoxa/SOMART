@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/db";
 import { Invoice, INVOICE_STATUSES } from "@/models/Invoice";
 import { shapeDocumentPayload, enrichItemsWithProfit } from "@/lib/documents";
 import { applyInvoicePaid, revertInvoicePaid, removeInvoiceSale, syncSaleFromInvoice } from "@/lib/invoiceSale";
+import { ensureStockRecord, syncInvoiceStock, releaseInvoiceStock } from "@/lib/invoiceStock";
 import { isAdmin } from "@/lib/auth";
 import { actorName, recordAction } from "@/lib/audit";
 import { normalizePaymentMethod } from "@/lib/payment";
@@ -67,6 +68,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const invoice = await Invoice.findById(id);
     if (!invoice) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
     const wasPaid = invoice.status === "paid";
+    await ensureStockRecord(invoice);
 
     // Partial-payment reconciliation: keep status ⇄ amountPaid consistent.
     const invTotal = (update.total ?? invoice.total) as number;
@@ -86,11 +88,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     invoice.updatedBy = await actorName();
     await invoice.save();
 
-    // Paid ⇄ unpaid transitions move inventory and the linked sale record.
+    // Paid ⇄ unpaid transitions update the linked sale record.
     if (!wasPaid && invoice.status === "paid") await applyInvoicePaid(invoice);
     else if (wasPaid && invoice.status !== "paid") await revertInvoicePaid(invoice);
     // Edited while it stays paid: push the changes into the linked sale.
     else if (wasPaid && invoice.status === "paid") await syncSaleFromInvoice(invoice);
+
+    // Inventory follows the status and line items. Small updates that touch
+    // neither (e.g. "PDF sent") must not move stock.
+    if (body.status || body.items || body.amountPaid !== undefined) {
+      await syncInvoiceStock(invoice);
+    }
 
     // Distinguish a status change (e.g. sent / paid) from a normal edit.
     const verb =
@@ -114,7 +122,8 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     const { id } = await params;
     const invoice = await Invoice.findById(id);
     if (!invoice) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
-    // Deleting a paid invoice restores stock and removes its linked sale.
+    // Deleting an invoice restores its stock and removes its linked sale.
+    await releaseInvoiceStock(invoice);
     await removeInvoiceSale(invoice);
     const number = invoice.number;
     await invoice.deleteOne();

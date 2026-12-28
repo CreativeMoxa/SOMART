@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Sale } from "@/models/Sale";
 import { Product } from "@/models/Product";
-import { detachSaleFromInvoice } from "@/lib/invoiceSale";
+import { detachDeletedSale } from "@/lib/invoiceSale";
 import { applyStock } from "@/lib/inventory";
 import { isAdmin } from "@/lib/auth";
 
@@ -32,11 +32,13 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   try {
     await connectDB();
     const { id } = await params;
-    const sale = await Sale.findByIdAndDelete(id).lean();
+    const sale = await Sale.findById(id);
     if (!sale) return NextResponse.json({ error: "Sale not found" }, { status: 404 });
 
-    // Pending sales never deducted stock, so only completed sales restore it.
-    if (sale.status !== "pending") {
+    // An invoice's stock is returned through the invoice, which knows what it took
+    // out. A direct sale deducted its own items, so they go back here.
+    const handledByInvoice = await detachDeletedSale(sale);
+    if (!handledByInvoice && sale.status !== "pending") {
       for (const item of sale.items) {
         if (!item.productId) continue;
         const product = await Product.findById(item.productId);
@@ -50,8 +52,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
       }
     }
 
-    // If this sale paid an invoice, mark that invoice unpaid again.
-    await detachSaleFromInvoice(sale.invoiceId);
+    await sale.deleteOne();
 
     return NextResponse.json({ ok: true });
   } catch (err) {

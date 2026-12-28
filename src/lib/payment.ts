@@ -24,6 +24,8 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 };
 
 export const DEFAULT_PAYMENT_METHOD: PaymentMethod = "cash";
+// Pre-selected on new invoices: most customers pay by ZAAD $.
+export const DEFAULT_INVOICE_PAYMENT_METHOD: PaymentMethod = "zaad";
 
 // Map any stored value (including the old cash/card/mobile-money/bank-transfer/
 // other set) onto a current method, so historical records display and validate

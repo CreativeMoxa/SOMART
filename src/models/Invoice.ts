@@ -32,6 +32,21 @@ const invoiceSchema = new Schema(
     source: { type: String, enum: MARKETING_SOURCES, default: "walk-in" },
     customerType: { type: String, enum: CUSTOMER_TYPES, default: DEFAULT_CUSTOMER_TYPE },
     saleId: { type: Schema.Types.ObjectId, ref: "Sale", default: null },
+    // What this invoice has taken out of inventory (see src/lib/invoiceStock.ts).
+    // `qty` is what was billed, `deducted` what really left the shelf. Missing on
+    // invoices from before unpaid invoices deducted stock.
+    stockItems: {
+      type: [
+        {
+          _id: false,
+          productId: { type: Schema.Types.ObjectId, ref: "Product", required: true },
+          name: { type: String, default: "" },
+          qty: { type: Number, required: true },
+          deducted: { type: Number, required: true },
+        },
+      ],
+      default: undefined,
+    },
     dueDate: { type: String, default: "" },
     notes: { type: String, default: "" },
     // Was the PDF sent to the customer? Tracked outside the document so whoever

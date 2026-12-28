@@ -5,6 +5,7 @@ import { Sale } from "@/models/Sale";
 import { nextNumber } from "@/lib/numbering";
 import { shapeDocumentPayload, enrichItemsWithProfit } from "@/lib/documents";
 import { applyInvoicePaid } from "@/lib/invoiceSale";
+import { syncInvoiceStock } from "@/lib/invoiceStock";
 import { deriveInvoiceStatus } from "@/lib/invoiceStatus";
 import { isAdmin } from "@/lib/auth";
 import { stampAudit, recordAction } from "@/lib/audit";
@@ -81,10 +82,13 @@ export async function POST(req: NextRequest) {
       status: pay.status,
       amountPaid: pay.amountPaid,
       dueDate: body.dueDate ?? "",
+      stockItems: [],
       ...(await stampAudit({}, "create")),
     });
-    // An invoice created directly as paid records the sale + stock movement.
+    // An invoice created directly as paid records the sale.
     if (invoice.status === "paid") await applyInvoicePaid(invoice);
+    // Anything but a draft means the customer has the goods: deduct stock.
+    await syncInvoiceStock(invoice);
     await recordAction(`created Invoice ${invoice.number}`, "invoices", invoice.number);
     return NextResponse.json(invoice, { status: 201 });
   } catch (err) {

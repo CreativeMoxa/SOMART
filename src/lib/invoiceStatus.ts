@@ -3,6 +3,12 @@
 // "partial"; paying the full total (or more) marks it "paid".
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+// Statuses where the customer already has the goods, so stock is out of the
+// shop. Only a draft leaves inventory untouched.
+export function invoiceHoldsStock(status: string): boolean {
+  return ["unpaid", "partial", "overdue", "paid"].includes(status);
+}
+
 export type InvoiceStatusResult = { status: string; amountPaid: number; balance: number };
 
 export function deriveInvoiceStatus(

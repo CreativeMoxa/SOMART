@@ -26,11 +26,12 @@ export default async function InvoicePrintPage({
   ]);
   if (!invoice) notFound();
 
-  // Guard: an unpaid invoice containing an out-of-stock product must not be
-  // printed — paying it would sell stock that doesn't exist and corrupt the
-  // sales + money records. Paid invoices already deducted stock, so allow reprints.
+  // Guard: an invoice containing an out-of-stock product must not be printed —
+  // it would sell stock that doesn't exist and corrupt the sales + money records.
+  // Products this invoice already took out of stock are fine to (re)print.
   let outOfStock: string[] = [];
   if (invoice.status !== "paid") {
+    const taken = new Set((invoice.stockItems ?? []).map((s) => String(s.productId)));
     const ids = invoice.items
       .map((i) => i.productId)
       .filter((id): id is NonNullable<typeof id> => Boolean(id));
@@ -40,7 +41,7 @@ export default async function InvoicePrintPage({
         .lean();
       const stockById = new Map(products.map((p) => [String(p._id), p.stockQty ?? 0]));
       outOfStock = invoice.items
-        .filter((i) => i.productId && (stockById.get(String(i.productId)) ?? 0) <= 0)
+        .filter((i) => i.productId && !taken.has(String(i.productId)) && (stockById.get(String(i.productId)) ?? 0) <= 0)
         .map((i) => i.name);
     }
   }
