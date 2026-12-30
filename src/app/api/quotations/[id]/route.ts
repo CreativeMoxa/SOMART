@@ -3,10 +3,9 @@ import { connectDB } from "@/lib/db";
 import { Quotation, QUOTATION_STATUSES } from "@/models/Quotation";
 import { Invoice } from "@/models/Invoice";
 import { Customer } from "@/models/Customer";
-import { Product } from "@/models/Product";
 import { nextSharedNumber } from "@/lib/saleNumber";
 import { syncInvoiceSale } from "@/lib/invoiceSale";
-import { syncInvoiceStock } from "@/lib/invoiceStock";
+import { stockProblem, syncInvoiceStock } from "@/lib/invoiceStock";
 import { DEFAULT_INVOICE_PAYMENT_METHOD } from "@/lib/payment";
 import { shapeDocumentPayload, enrichItemsWithProfit } from "@/lib/documents";
 import { isAdmin } from "@/lib/auth";
@@ -52,17 +51,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       }
 
       // The invoice is unpaid, so it takes the goods out of stock right away.
-      const productIds = quotation.items.map((i) => i.productId).filter(Boolean);
-      const soldOut = await Product.find({ _id: { $in: productIds }, stockQty: { $lte: 0 } })
-        .select("name")
-        .lean();
-      if (soldOut.length > 0) {
-        const names = soldOut.map((p) => p.name).join(", ");
-        return NextResponse.json(
-          { error: `Out of stock: ${names}. Restock before converting to an invoice.` },
-          { status: 400 }
-        );
-      }
+      const problem = await stockProblem(quotation.items);
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
       // City: from the quotation, or from the customer's record if it was blank.
       let city = quotation.customerAddress ?? "";

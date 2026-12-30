@@ -16,6 +16,12 @@ import {
 } from "@/lib/payment";
 import { invoiceHoldsStock } from "@/lib/invoiceStatus";
 import {
+  findShortages,
+  linesAlreadyCovered,
+  productForLine,
+  shortageMessage,
+} from "@/lib/stockCheck";
+import {
   CUSTOMER_TYPES,
   CUSTOMER_TYPE_LABELS,
   DEFAULT_CUSTOMER_TYPE,
@@ -50,13 +56,15 @@ type Doc = {
   paymentMethod?: string;
   saleId?: string | null;
   saleNumber?: string | null;
-  stockItems?: { productId: string }[]; // products this invoice took out of stock
+  stockItems?: LineStock[]; // products this invoice took out of stock
   dueDate?: string;
   validUntil?: string;
   notes: string;
   invoiceId?: string | null;
   createdAt: string;
 };
+
+type LineStock = { productId: string; name: string; qty: number };
 
 const config = {
   invoice: {
@@ -181,10 +189,9 @@ export default function DocumentsManager({
   const [amountPaid, setAmountPaid] = useState(""); // invoices: part-payment
   const [docDate, setDocDate] = useState("");
   const [status, setStatus] = useState("draft");
-  // Status as last saved, and the products the saved invoice already took out of
-  // stock — those lines are never blocked as "out of stock" (reprints/edits).
-  const [savedStatus, setSavedStatus] = useState("");
-  const [takenProducts, setTakenProducts] = useState<string[]>([]);
+  // The document as last saved (null = new). Goods it already took out of stock
+  // are never blocked as "out of stock" when it is edited or reprinted.
+  const [savedDoc, setSavedDoc] = useState<Doc | null>(null);
   const [source, setSource] = useState<MarketingSource>("walk-in");
   const [customerType, setCustomerType] = useState<CustomerType>(DEFAULT_CUSTOMER_TYPE);
   const [paymentMethod, setPaymentMethod] = useState<string>(DEFAULT_INVOICE_PAYMENT_METHOD);
@@ -230,18 +237,19 @@ export default function DocumentsManager({
 
   const pickersLoadedRef = useRef(false);
   const loadPickers = useCallback(async () => {
-    // Load once per page visit — quick-added customers/products are appended locally.
-    if (pickersLoadedRef.current) return;
+    // Customers load once per page visit (quick-added ones are appended locally).
+    // Products load every time: their stock changes with every invoice.
+    const withCustomers = !pickersLoadedRef.current;
     pickersLoadedRef.current = true;
     try {
       const [cRes, pRes] = await Promise.all([
-        fetch("/api/customers"),
+        withCustomers ? fetch("/api/customers") : null,
         fetch("/api/products?slim=1"),
       ]);
-      if (cRes.ok) setCustomers(await cRes.json());
+      if (cRes?.ok) setCustomers(await cRes.json());
       if (pRes.ok) setProducts(await pRes.json());
     } catch {
-      pickersLoadedRef.current = false;
+      if (withCustomers) pickersLoadedRef.current = false;
       // pickers are a convenience; the form still works with free text
     }
   }, []);
@@ -275,8 +283,7 @@ export default function DocumentsManager({
     setAmountPaid("");
     setDocDate(today());
     setStatus("draft");
-    setSavedStatus("");
-    setTakenProducts([]);
+    setSavedDoc(null);
     setSource("walk-in");
     setCustomerType(DEFAULT_CUSTOMER_TYPE);
     setPaymentMethod(DEFAULT_INVOICE_PAYMENT_METHOD);
@@ -304,8 +311,7 @@ export default function DocumentsManager({
     setAmountPaid(doc.amountPaid ? String(doc.amountPaid) : "");
     setDocDate(doc[cfg.dateField] ?? "");
     setStatus(doc.status);
-    setSavedStatus(doc.status);
-    setTakenProducts((doc.stockItems ?? []).map((s) => s.productId));
+    setSavedDoc(doc);
     setSource(
       MARKETING_SOURCES.includes(doc.source as MarketingSource)
         ? (doc.source as MarketingSource)
@@ -377,18 +383,15 @@ export default function DocumentsManager({
 
   const productById = new Map(products.map((p) => [p._id, p]));
 
-  // Invoice lines whose linked product is out of stock. Handing over such an
-  // invoice would sell stock that doesn't exist and corrupt sales + money.
-  const outOfStockItems =
-    kind === "invoice"
-      ? items.filter((i) => {
-          const p = i.productId ? productById.get(i.productId) : undefined;
-          return p !== undefined && (p.stockQty ?? 0) <= 0 && !takenProducts.includes(p._id);
-        })
-      : [];
-  // A paid invoice already deducted stock, so don't block reprinting/editing it.
-  const stockBlocks = outOfStockItems.length > 0 && savedStatus !== "paid";
-  const outOfStockNames = outOfStockItems.map((i) => i.name).join(", ");
+  // An invoice can't be made for goods that are not in the shop: it would sell
+  // stock that doesn't exist and corrupt sales + money. The server checks too.
+  const coveredLines = savedDoc ? linesAlreadyCovered(savedDoc, status) : [];
+  const shortages = kind === "invoice" ? findShortages(items, coveredLines, products) : [];
+  const stockBlocks = shortages.length > 0;
+  const isSoldOut = (p: PickerProduct) =>
+    kind === "invoice" &&
+    (p.stockQty ?? 0) <= 0 &&
+    !coveredLines.some((l) => productForLine(l, products)?._id === p._id);
 
   const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
   const total = Math.max(0, subtotal - (Number(discount) || 0) + (Number(tax) || 0));
@@ -498,16 +501,8 @@ export default function DocumentsManager({
     const printAfter = printAfterRef.current;
     printAfterRef.current = false;
 
-    // Block the stock-consuming paths (print, paid, or a draft/new invoice going
-    // out as unpaid) when a line's product is out of stock — this is what corrupts
-    // sales + money. A draft can always be saved.
-    const takesStock =
-      status === "paid" || (invoiceHoldsStock(status) && !invoiceHoldsStock(savedStatus));
-    if (kind === "invoice" && stockBlocks && (printAfter || takesStock)) {
-      setError(
-        `${outOfStockNames} ${outOfStockItems.length === 1 ? "is" : "are"} out of stock — ` +
-          `restock before ${printAfter ? "printing" : `saving this invoice as ${status}`}, or save it as a draft.`
-      );
+    if (stockBlocks) {
+      setError(shortageMessage(shortages));
       return;
     }
 
@@ -575,7 +570,7 @@ export default function DocumentsManager({
         const id = isNew ? body._id : editing;
         const url = `/admin/${kind}s/${id}/print?auto=1`;
         const win = window.open(url, "_blank");
-        if (!win) window.location.href = url;
+        if (!win) window.location.assign(url);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -1063,9 +1058,11 @@ export default function DocumentsManager({
               {items.map((item, i) => {
                 const matched = item.productId ? productById.get(item.productId) : undefined;
                 const matches = productMatches(item.name);
+                const lineProduct = stockBlocks ? productForLine(item, products) : undefined;
+                const shortage = shortages.find((s) => s.productId === lineProduct?._id);
                 return (
+                  <div key={i}>
                   <div
-                    key={i}
                     className="flex flex-col gap-2 rounded-xl border border-line p-3 sm:flex-row sm:items-end sm:gap-2 sm:rounded-none sm:border-0 sm:p-0"
                   >
                     <div className="flex min-w-0 flex-1 items-end gap-2">
@@ -1114,11 +1111,14 @@ export default function DocumentsManager({
                             <button
                               key={p._id}
                               type="button"
+                              aria-disabled={isSoldOut(p)}
                               onMouseDown={(e) => {
                                 e.preventDefault();
-                                selectProduct(i, p);
+                                if (!isSoldOut(p)) selectProduct(i, p);
                               }}
-                              className="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-sm transition-colors duration-150 hover:bg-surface"
+                              className={`flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors duration-150 ${
+                                isSoldOut(p) ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-surface"
+                              }`}
                             >
                               {p.imageUrl ? (
                                 // eslint-disable-next-line @next/next/no-img-element
@@ -1135,7 +1135,12 @@ export default function DocumentsManager({
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-medium">{p.name}</span>
                                 <span className="block text-xs text-muted">
-                                  {p.brand} · {(p.stockQty ?? 0) > 0 ? `${p.stockQty} in stock` : "out of stock"}
+                                  {p.brand} ·{" "}
+                                  {(p.stockQty ?? 0) > 0 ? (
+                                    `${p.stockQty} in stock`
+                                  ) : (
+                                    <span className="font-semibold text-red-500">out of stock</span>
+                                  )}
                                 </span>
                               </span>
                               <span className="shrink-0 font-semibold text-gold">
@@ -1208,6 +1213,14 @@ export default function DocumentsManager({
                       <TrashIcon className="h-4.5 w-4.5" />
                     </button>
                     </div>
+                  </div>
+                  {shortage && (
+                    <p role="alert" className="mt-1 text-xs font-semibold text-red-500">
+                      {shortage.left === 0
+                        ? `${shortage.name} is out of stock.`
+                        : `Only ${shortage.left} of ${shortage.name} left in stock.`}
+                    </p>
+                  )}
                   </div>
                 );
               })}
@@ -1341,11 +1354,9 @@ export default function DocumentsManager({
               </div>
             )}
 
-            {kind === "invoice" && stockBlocks && (
-              <p className="mt-4 rounded-xl bg-amber-500/10 px-4 py-3 text-sm font-medium text-amber-500">
-                {outOfStockNames} {outOfStockItems.length === 1 ? "is" : "are"} out of
-                stock. Restock first, or save this invoice as a draft — selling
-                unavailable stock corrupts your sales and money records.
+            {stockBlocks && (
+              <p role="alert" className="mt-4 rounded-xl bg-red-500/10 px-4 py-3 text-sm font-medium text-red-500">
+                {shortageMessage(shortages)}
               </p>
             )}
 
@@ -1422,12 +1433,8 @@ export default function DocumentsManager({
               </button>
               <button
                 type="submit"
-                disabled={saving || (kind === "invoice" && stockBlocks)}
-                title={
-                  kind === "invoice" && stockBlocks
-                    ? `${outOfStockNames} out of stock — restock before printing`
-                    : undefined
-                }
+                disabled={saving || stockBlocks}
+                title={stockBlocks ? shortageMessage(shortages) : undefined}
                 onClick={() => {
                   printAfterRef.current = true;
                 }}
@@ -1437,7 +1444,8 @@ export default function DocumentsManager({
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || stockBlocks}
+                title={stockBlocks ? shortageMessage(shortages) : undefined}
                 onClick={() => {
                   printAfterRef.current = false;
                 }}

@@ -4,6 +4,7 @@ import { Product } from "@/models/Product";
 import { Sale } from "@/models/Sale";
 import { applyStock } from "@/lib/inventory";
 import { invoiceHoldsStock } from "@/lib/invoiceStatus";
+import { findShortages, shortageMessage } from "@/lib/stockCheck";
 
 type InvoiceDocument = HydratedDocument<InvoiceDoc>;
 type Line = { productId?: unknown; name: string; qty: number };
@@ -25,6 +26,21 @@ function totalsByProduct(lines: Line[]) {
     else totals.set(id, { name: line.name, qty: line.qty });
   }
   return totals;
+}
+
+// An invoice can only be made for goods that are in the shop. Returns the reason
+// to refuse it, or null when there is enough. `covered` = what it already has.
+export async function stockProblem(lines: Line[], covered: Line[] = []): Promise<string | null> {
+  const ids = lines.map((l) => l.productId).filter(Boolean);
+  const typedNames = lines.filter((l) => !l.productId).map((l) => l.name.trim());
+  const products = await Product.find({
+    $or: [{ _id: { $in: ids } }, { name: { $in: typedNames } }],
+  })
+    .collation({ locale: "en", strength: 2 }) // names match in any letter case
+    .select("name stockQty")
+    .lean();
+  const shortages = findShortages(lines, covered, products);
+  return shortages.length > 0 ? shortageMessage(shortages) : null;
 }
 
 // Invoices from before stockItems existed only took stock out when paid, i.e.

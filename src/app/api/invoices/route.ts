@@ -5,7 +5,7 @@ import { Sale } from "@/models/Sale";
 import { nextSharedNumber } from "@/lib/saleNumber";
 import { shapeDocumentPayload, enrichItemsWithProfit } from "@/lib/documents";
 import { syncInvoiceSale } from "@/lib/invoiceSale";
-import { syncInvoiceStock } from "@/lib/invoiceStock";
+import { stockProblem, syncInvoiceStock } from "@/lib/invoiceStock";
 import { deriveInvoiceStatus } from "@/lib/invoiceStatus";
 import { isAdmin } from "@/lib/auth";
 import { stampAudit, recordAction } from "@/lib/audit";
@@ -62,6 +62,10 @@ export async function POST(req: NextRequest) {
     if (shaped.items.length === 0) {
       return NextResponse.json({ error: "At least one item is required" }, { status: 400 });
     }
+    // Out of stock means no invoice, whatever its status.
+    const problem = await stockProblem(shaped.items);
+    if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+
     const chosen = INVOICE_STATUSES.includes(body.status) ? body.status : "draft";
     const enriched = await enrichItemsWithProfit(shaped.items, shaped.discount);
     // Only "partial" carries an amount paid; other statuses stand on their own

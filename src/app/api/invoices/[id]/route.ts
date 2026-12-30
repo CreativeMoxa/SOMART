@@ -3,7 +3,13 @@ import { connectDB } from "@/lib/db";
 import { Invoice, INVOICE_STATUSES } from "@/models/Invoice";
 import { shapeDocumentPayload, enrichItemsWithProfit } from "@/lib/documents";
 import { removeInvoiceSale, syncInvoiceSale } from "@/lib/invoiceSale";
-import { ensureStockRecord, syncInvoiceStock, releaseInvoiceStock } from "@/lib/invoiceStock";
+import {
+  ensureStockRecord,
+  stockProblem,
+  syncInvoiceStock,
+  releaseInvoiceStock,
+} from "@/lib/invoiceStock";
+import { linesAlreadyCovered } from "@/lib/stockCheck";
 import { isAdmin } from "@/lib/auth";
 import { actorName, recordAction } from "@/lib/audit";
 import { normalizePaymentMethod } from "@/lib/payment";
@@ -81,6 +87,16 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       update.amountPaid = 0;
     }
 
+    // Goods this invoice does not have yet must be in the shop.
+    const touchesStock = Boolean(body.status || body.items || body.amountPaid !== undefined);
+    if (touchesStock) {
+      const problem = await stockProblem(
+        (update.items as typeof invoice.items | undefined) ?? invoice.items,
+        linesAlreadyCovered(invoice, (update.status as string) ?? invoice.status)
+      );
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+    }
+
     invoice.set(update);
     // Self-heal any legacy stored value so save() passes the current enum.
     invoice.paymentMethod = normalizePaymentMethod(invoice.paymentMethod);
@@ -92,7 +108,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
     // Inventory follows the status and line items. Small updates that touch
     // neither (e.g. "PDF sent") must not move stock.
-    if (body.status || body.items || body.amountPaid !== undefined) {
+    if (touchesStock) {
       await syncInvoiceStock(invoice);
     }
 
