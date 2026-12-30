@@ -1,5 +1,32 @@
 // Air & Sea freight share one workflow, distinguished by freightType.
 // Client-safe (no DB imports).
+import { round2 } from "@/lib/profit";
+
+// Purchase cost  = what the goods cost at the supplier (cost price × qty, summed).
+// Transport cost = typed in by hand for the whole freight, then shared equally
+//                  over every piece: $100 over 100 pieces adds $1 to each one.
+export function freightCosts(freight: {
+  items: { qty: number; costPrice: number }[];
+  transportCost?: number | null;
+}) {
+  const totalQty = freight.items.reduce((s, i) => s + (Number(i.qty) || 0), 0);
+  const purchaseCost = round2(
+    freight.items.reduce((s, i) => s + (Number(i.costPrice) || 0) * (Number(i.qty) || 0), 0)
+  );
+  const transportCost = round2(Math.max(0, Number(freight.transportCost) || 0));
+  return {
+    totalQty,
+    purchaseCost,
+    transportCost,
+    transportPerItem: totalQty > 0 ? transportCost / totalQty : 0,
+    totalCost: round2(purchaseCost + transportCost),
+  };
+}
+
+// What one piece really cost: its cost price plus its share of the transport.
+export function finalItemCost(costPrice: number, transportPerItem: number) {
+  return round2((Number(costPrice) || 0) + transportPerItem);
+}
 
 export const FREIGHT_TYPES = ["air", "sea"] as const;
 export type FreightType = (typeof FREIGHT_TYPES)[number];

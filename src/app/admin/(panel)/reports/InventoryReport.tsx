@@ -32,6 +32,7 @@ type Shipment = {
   status: string;
   totalQty: number;
   totalCost: number;
+  transportCost?: number;
   expectedArrival: string;
   createdAt: string;
 };
@@ -169,7 +170,7 @@ export default function InventoryReport({ companyName }: { companyName: string }
           ["Shipments", String(list.length)],
           ["In Transit", String(inTransit.length)],
           ["Received", String(list.filter((s) => s.status === "received").length)],
-          ["Total Cost", money(list.reduce((s, x) => s + (x.totalCost ?? 0), 0))],
+          ["Total Cost", money(list.reduce((s, x) => s + (x.totalCost ?? 0) + (x.transportCost ?? 0), 0))],
         ] as [string, string][],
         columns: ["Number", "Name", "Status", "Qty", "Cost", "Expected"],
         rows: list.map((s) => ({
@@ -177,7 +178,7 @@ export default function InventoryReport({ companyName }: { companyName: string }
           Name: s.name || "—",
           Status: s.status,
           Qty: s.totalQty,
-          Cost: money(s.totalCost),
+          Cost: money((s.totalCost ?? 0) + (s.transportCost ?? 0)),
           Expected: s.expectedArrival || "—",
         })),
       };

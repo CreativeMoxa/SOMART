@@ -24,7 +24,12 @@ export type ShipmentItemInput = {
   note?: unknown;
   received?: unknown;
   receivedAt?: unknown;
+  costBefore?: unknown;
+  costAfter?: unknown;
 };
+
+const numberOrNull = (v: unknown) =>
+  v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
 
 // Per-type sequential numbering: AIR-0001 / SEA-0001, independent counters.
 export async function nextShipmentNumber(freightType: FreightType) {
@@ -89,6 +94,8 @@ export function shapeShipmentPayload(body: Record<string, unknown>) {
         // for them has already been moved.
         received,
         receivedAt: received && i.receivedAt ? new Date(String(i.receivedAt)) : null,
+        costBefore: received ? numberOrNull(i.costBefore) : null,
+        costAfter: received ? numberOrNull(i.costAfter) : null,
       };
     })
     .filter((i) => i.name);
@@ -108,6 +115,10 @@ export function shapeShipmentPayload(body: Record<string, unknown>) {
     totalQty,
     totalCost,
     expectedSalesValue,
+    // Left out when the form did not send it, so it is never wiped by accident.
+    ...(body.transportCost === undefined
+      ? {}
+      : { transportCost: round2(Math.max(0, Number(body.transportCost) || 0)) }),
     status,
     name: String(body.name ?? "").trim(),
     cargo: String(body.cargo ?? "").trim(),

@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { PencilIcon, PlusIcon, TrashIcon, UploadIcon, XIcon } from "@/components/icons";
 import { confirmDialog } from "@/components/admin/ConfirmDialog";
 import {
+  finalItemCost,
+  freightCosts,
   FREIGHT_META,
   SHIPMENT_STATUSES,
   SHIPMENT_STATUS_COLORS,
@@ -31,6 +33,9 @@ type ShipmentItem = {
   note: string;
   received: boolean;
   receivedAt: string | null;
+  // Kept so the server can correct the inventory cost of received products.
+  costBefore?: number | null;
+  costAfter?: number | null;
 };
 
 type Shipment = {
@@ -46,7 +51,8 @@ type Shipment = {
   notes: string;
   items: ShipmentItem[];
   totalQty: number;
-  totalCost: number;
+  totalCost: number; // purchase cost of the goods
+  transportCost?: number;
   expectedSalesValue: number;
   receivedAt: string | null;
   createdAt: string;
@@ -75,6 +81,10 @@ const variantInputClass =
 
 function money(n: number) {
   return `$${(n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+// Transport per piece can be less than a cent, so show up to 4 decimals.
+function perItemMoney(n: number) {
+  return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 }
 function today() {
   const d = new Date();
@@ -112,6 +122,70 @@ function DashCard({ label, value, accent }: { label: string; value: string; acce
   );
 }
 
+// The costs at the top of every freight. Purchase cost is added up from the
+// products; transport cost is typed in and shared over every piece.
+function CostSection({
+  id,
+  items,
+  transport,
+  onTransportChange,
+  onEnter,
+  children,
+}: {
+  id: string;
+  items: ShipmentItem[];
+  transport: string;
+  onTransportChange: (value: string) => void;
+  onEnter?: () => void;
+  children?: ReactNode;
+}) {
+  const costs = freightCosts({ items, transportCost: Number(transport) });
+  const card = "rounded-2xl border border-line bg-surface p-4";
+  const label = "text-[10px] font-semibold uppercase tracking-[0.15em] text-muted";
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className={card}>
+        <p className={label}>Purchase Cost</p>
+        <p className="mt-1.5 text-xl font-bold">{money(costs.purchaseCost)}</p>
+        <p className="mt-1 text-xs text-muted">All products, cost × quantity</p>
+      </div>
+      <div className={card}>
+        <label htmlFor={id} className={`block ${label}`}>Transport Cost ($)</label>
+        <div className="flex items-center gap-2">
+          <input
+            id={id}
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder="0.00"
+            value={transport}
+            onChange={(e) => onTransportChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || !onEnter) return;
+              e.preventDefault();
+              onEnter();
+            }}
+            className={`${inputClass} max-w-40`}
+          />
+          {children}
+        </div>
+      </div>
+      <div className={card}>
+        <p className={label}>Transport Per Item</p>
+        <p className="mt-1.5 text-xl font-bold">+{perItemMoney(costs.transportPerItem)}</p>
+        <p className="mt-1 text-xs text-muted">
+          {money(costs.transportCost)} ÷ {costs.totalQty} item{costs.totalQty === 1 ? "" : "s"}
+        </p>
+      </div>
+      <div className={card}>
+        <p className={label}>Total Cost</p>
+        <p className="mt-1.5 text-xl font-bold text-gold">{money(costs.totalCost)}</p>
+        <p className="mt-1 text-xs text-muted">Purchase + transport</p>
+      </div>
+    </div>
+  );
+}
+
 export default function FreightManager({ freightType }: { freightType: FreightType }) {
   const meta = FREIGHT_META[freightType];
   const otherType = freightType === "air" ? "sea" : "air";
@@ -125,6 +199,11 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [itemBusy, setItemBusy] = useState<string | null>(null); // `${shipId}:${idx}`
+  // Transport costs typed in the list but not saved yet, by shipment id.
+  const [transportDrafts, setTransportDrafts] = useState<Record<string, string>>({});
+  const [transportBusy, setTransportBusy] = useState<string | null>(null);
+  // Freights the user agreed to receive without a transport cost (asked once).
+  const noTransportOk = useRef(new Set<string>());
 
   // editor: null = closed, "" = new, id = editing
   const [editing, setEditing] = useState<string | null>(null);
@@ -134,6 +213,7 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
   const [expectedArrival, setExpectedArrival] = useState("");
   const [status, setStatus] = useState<ShipmentStatus>("preparing");
   const [notes, setNotes] = useState("");
+  const [transportCost, setTransportCost] = useState("");
   const [items, setItems] = useState<ShipmentItem[]>([emptyItem()]);
   const [saving, setSaving] = useState(false);
   const [uploadingRow, setUploadingRow] = useState<number | null>(null);
@@ -183,7 +263,7 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
     (sum, s) => sum + s.items.filter((i) => !i.received).reduce((q, i) => q + i.qty, 0),
     0
   );
-  const totalShipmentCost = inTransit.reduce((sum, s) => sum + (s.totalCost ?? 0), 0);
+  const totalShipmentCost = inTransit.reduce((sum, s) => sum + freightCosts(s).totalCost, 0);
 
   const visible = shipments.filter((s) => {
     if (statusFilter && s.status !== statusFilter) return false;
@@ -205,6 +285,7 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
     setExpectedArrival("");
     setStatus("preparing");
     setNotes("");
+    setTransportCost("");
     setItems([emptyItem()]);
     setEditing("");
     setError(null);
@@ -217,6 +298,9 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
     setExpectedArrival(s.expectedArrival);
     setStatus(s.status);
     setNotes(s.notes);
+    // Carry over an amount typed in the list but not saved yet.
+    setTransportCost(transportDrafts[s._id] ?? (s.transportCost ? String(s.transportCost) : ""));
+    setTransportDraft(s._id, null);
     setItems(
       s.items.length
         ? s.items.map((i) => ({
@@ -373,15 +457,33 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
     );
   }
 
-  const editTotalQty = items.reduce((s, i) => s + (Number(i.qty) || 0), 0);
-  const editTotalCost = items.reduce((s, i) => s + (Number(i.costPrice) || 0) * (Number(i.qty) || 0), 0);
+  const editCosts = freightCosts({ items, transportCost: Number(transportCost) });
   const editExpectedSales = items.reduce(
     (s, i) => s + (Number(i.sellingPrice) || 0) * (Number(i.qty) || 0),
     0
   );
 
+  // Receiving without a transport cost is allowed, but never by accident.
+  async function confirmNoTransport(id: string, label: string) {
+    if (noTransportOk.current.has(id)) return true;
+    const ok = await confirmDialog(
+      `${label} has no transport cost yet. Receive with only the purchase cost? You can still add the transport cost later.`,
+      { confirmLabel: "Receive anyway", danger: false }
+    );
+    if (ok) noTransportOk.current.add(id);
+    return ok;
+  }
+
   async function handleSave(e: FormEvent) {
     e.preventDefault();
+    if (
+      status === "received" &&
+      editCosts.transportCost === 0 &&
+      items.some((i) => i.name.trim() && !i.received) &&
+      !(await confirmNoTransport(editing || "new", name.trim() || "This freight"))
+    ) {
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -394,6 +496,7 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
         expectedArrival,
         status,
         notes,
+        transportCost: editCosts.transportCost,
         items: items.filter((i) => i.name.trim()),
       };
       const res = await fetch(isNew ? "/api/shipments" : `/api/shipments/${editing}`, {
@@ -413,8 +516,39 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
     }
   }
 
+  // ── Transport cost typed straight into the list ────────────────────────────
+  function setTransportDraft(id: string, value: string | null) {
+    setTransportDrafts((drafts) => {
+      const next = { ...drafts };
+      if (value === null) delete next[id];
+      else next[id] = value;
+      return next;
+    });
+  }
+
+  async function saveTransport(s: Shipment) {
+    setTransportBusy(s._id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/shipments/${s._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transportCost: Number(transportDrafts[s._id]) || 0 }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "Save failed");
+      setShipments((list) => list.map((x) => (x._id === s._id ? body : x)));
+      setTransportDraft(s._id, null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      setTransportBusy(null);
+    }
+  }
+
   // ── Per-item receive / unreceive ───────────────────────────────────────────
   async function toggleItemReceived(s: Shipment, index: number, receive: boolean) {
+    if (receive && !s.transportCost && !(await confirmNoTransport(s._id, s.number))) return;
     setItemBusy(`${s._id}:${index}`);
     setError(null);
     try {
@@ -498,6 +632,7 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
       const res = await fetch("/api/settings");
       const business = res.ok ? await res.json() : { companyName: "SOMART" };
       const { exportPdf } = await import("@/lib/export");
+      const costs = freightCosts(s);
       await exportPdf({
         filename: s.number,
         title: meta.label,
@@ -507,8 +642,17 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
         business,
         kpis: [
           ["Shipment", s.number],
-          ["Total Quantity", String(s.totalQty)],
-          ["Shipment Total", money(s.totalCost)],
+          ...(costs.transportCost > 0
+            ? ([
+                ["Quantity", String(s.totalQty)],
+                ["Purchase", money(costs.purchaseCost)],
+                ["Transport", money(costs.transportCost)],
+                ["Total", money(costs.totalCost)],
+              ] as [string, string][])
+            : ([
+                ["Total Quantity", String(s.totalQty)],
+                ["Shipment Total", money(costs.totalCost)],
+              ] as [string, string][])),
           ["Status", SHIPMENT_STATUS_LABELS[s.status]],
         ],
         columns: [
@@ -634,6 +778,10 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
               {visible.map((s) => {
                 const receivedItems = s.items.filter((i) => i.received).length;
                 const isOpen = expanded === s._id;
+                const costs = freightCosts(s);
+                const savedTransport = s.transportCost ? String(s.transportCost) : "";
+                const transport = transportDrafts[s._id] ?? savedTransport;
+                const transportUnsaved = Number(transport) !== Number(savedTransport);
                 return [
                   <tr
                     key={s._id}
@@ -667,7 +815,7 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
                         {receivedItems}/{s.items.length} products
                       </span>
                     </td>
-                    <td className="px-4 py-3 font-semibold text-gold">{money(s.totalCost)}</td>
+                    <td className="px-4 py-3 font-semibold text-gold">{money(costs.totalCost)}</td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <div className="flex flex-wrap items-center justify-end gap-1.5">
                         <button
@@ -722,13 +870,33 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
                   isOpen && (
                     <tr key={`${s._id}-items`} className="border-b border-line bg-surface/40 last:border-0">
                       <td colSpan={7} className="px-4 py-4">
-                        <table className="w-full text-left text-sm">
+                        <CostSection
+                          id={`transport-${s._id}`}
+                          items={s.items}
+                          transport={transport}
+                          onTransportChange={(v) => setTransportDraft(s._id, v)}
+                          onEnter={() => transportUnsaved && saveTransport(s)}
+                        >
+                          {transportUnsaved && (
+                            <button
+                              type="button"
+                              disabled={transportBusy === s._id}
+                              onClick={() => saveTransport(s)}
+                              className="mt-1 shrink-0 cursor-pointer rounded-full bg-gold-bright px-4 py-2 text-xs font-bold text-black disabled:opacity-60"
+                            >
+                              {transportBusy === s._id ? "Saving…" : "Save"}
+                            </button>
+                          )}
+                        </CostSection>
+                        <table className="mt-5 w-full text-left text-sm">
                           <thead className="text-[11px] uppercase tracking-wider text-muted">
                             <tr>
                               <th className="pb-2 font-semibold">Product</th>
                               <th className="pb-2 font-semibold">Track</th>
                               <th className="pb-2 text-right font-semibold">Qty</th>
                               <th className="pb-2 text-right font-semibold">Cost Price</th>
+                              <th className="pb-2 text-right font-semibold">+ Transport</th>
+                              <th className="pb-2 text-right font-semibold">Final Cost</th>
                               <th className="pb-2 text-right font-semibold">Total Cost</th>
                               <th className="pb-2 text-right font-semibold">Received</th>
                             </tr>
@@ -776,7 +944,9 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
                                 <td className="py-2.5 font-mono text-xs text-muted">{item.trackingNumber || "—"}</td>
                                 <td className="py-2.5 text-right">{item.qty}</td>
                                 <td className="py-2.5 text-right text-muted">{money(item.costPrice)}</td>
-                                <td className="py-2.5 text-right font-semibold">{money(item.costPrice * item.qty)}</td>
+                                <td className="py-2.5 text-right text-muted">{perItemMoney(costs.transportPerItem)}</td>
+                                <td className="py-2.5 text-right font-semibold">{money(finalItemCost(item.costPrice, costs.transportPerItem))}</td>
+                                <td className="py-2.5 text-right font-semibold">{money((item.costPrice + costs.transportPerItem) * item.qty)}</td>
                                 <td className="py-2.5 text-right">
                                   {item.received ? (
                                     <span className="inline-flex items-center gap-2">
@@ -795,7 +965,8 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
                                   ) : (
                                     <button
                                       type="button"
-                                      disabled={itemBusy === `${s._id}:${idx}`}
+                                      disabled={itemBusy === `${s._id}:${idx}` || transportUnsaved}
+                                      title={transportUnsaved ? "Save the transport cost first" : undefined}
                                       onClick={() => toggleItemReceived(s, idx, true)}
                                       className="cursor-pointer rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-500 transition-colors duration-200 hover:bg-emerald-500/25 disabled:opacity-50"
                                     >
@@ -810,8 +981,8 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
                                 Totals
                               </td>
                               <td className="py-2.5 text-right">{s.totalQty}</td>
-                              <td className="py-2.5" />
-                              <td className="py-2.5 text-right text-gold">{money(s.totalCost)}</td>
+                              <td className="py-2.5" colSpan={3} />
+                              <td className="py-2.5 text-right text-gold">{money(costs.totalCost)}</td>
                               <td className="py-2.5" />
                             </tr>
                           </tbody>
@@ -905,6 +1076,19 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
                 <label htmlFor="sh-arr" className="text-sm font-semibold">Expected arrival</label>
                 <input id="sh-arr" type="date" value={expectedArrival} onChange={(e) => setExpectedArrival(e.target.value)} className={inputClass} />
               </div>
+            </div>
+
+            <div className="mt-6">
+              <CostSection
+                id="sh-transport"
+                items={items}
+                transport={transportCost}
+                onTransportChange={setTransportCost}
+              />
+              <p className="mt-2 text-xs text-muted">
+                Transport is shared equally over every item. When you receive a product, its cost in
+                inventory becomes cost price + transport per item.
+              </p>
             </div>
 
             <div className="mt-6">
@@ -1165,6 +1349,15 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
                           <div className="flex items-center justify-between text-sm sm:col-span-2">
                             <span className="text-muted">
                               Line total: <span className="font-semibold text-foreground">{money((Number(item.costPrice) || 0) * (Number(item.qty) || 0))}</span>
+                              {editCosts.transportCost > 0 && (
+                                <>
+                                  {" "}· Final cost:{" "}
+                                  <span className="font-semibold text-foreground">
+                                    {money(finalItemCost(item.costPrice, editCosts.transportPerItem))}
+                                  </span>{" "}
+                                  each
+                                </>
+                              )}
                             </span>
                             {!locked && (
                               <button
@@ -1196,11 +1389,11 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
             <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <div className="rounded-2xl bg-surface p-4 text-sm">
                 <p className="text-muted">Total quantity</p>
-                <p className="mt-1 text-lg font-bold">{editTotalQty}</p>
+                <p className="mt-1 text-lg font-bold">{editCosts.totalQty}</p>
               </div>
               <div className="rounded-2xl bg-surface p-4 text-sm">
                 <p className="text-muted">Total cost</p>
-                <p className="mt-1 text-lg font-bold text-gold">{money(editTotalCost)}</p>
+                <p className="mt-1 text-lg font-bold text-gold">{money(editCosts.totalCost)}</p>
               </div>
               <div className="rounded-2xl bg-surface p-4 text-sm">
                 <p className="text-muted">Expected sales value</p>

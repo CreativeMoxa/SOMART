@@ -9,7 +9,13 @@ import {
   type ShipmentStatus,
 } from "@/lib/freight";
 import { shapeShipmentPayload, nextFreeShipmentNumber } from "@/lib/shipment";
-import { receiveItem, unreceiveItem, syncShipmentStatus } from "@/lib/shipmentReceive";
+import {
+  receiveItem,
+  unreceiveItem,
+  syncReceivedCosts,
+  syncShipmentStatus,
+} from "@/lib/shipmentReceive";
+import { round2 } from "@/lib/profit";
 import { isAdmin } from "@/lib/auth";
 import { recordAction } from "@/lib/audit";
 
@@ -85,12 +91,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           delete o._id; // fresh line id
           o.received = false;
           o.receivedAt = null;
+          o.costBefore = null;
+          o.costAfter = null;
           o.trackingNumber = "";
           return o; // keeps productId → links back to the existing product
         }),
         totalQty: shipment.totalQty,
         totalCost: shipment.totalCost,
         expectedSalesValue: shipment.expectedSalesValue,
+        transportCost: 0, // every freight has its own transport bill
         receivedAt: null,
       });
       await recordAction(
@@ -143,6 +152,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         for (const item of shipment.items) await unreceiveItem(shipment, item);
         shipment.receivedAt = null;
       }
+      await syncReceivedCosts(shipment);
       syncShipmentStatus(shipment);
       // Respect an explicitly chosen non-received status when nothing is received.
       if (
@@ -157,6 +167,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     }
 
     // ── Status-only / metadata update ────────────────────────────────────────
+    if (body.transportCost !== undefined) {
+      shipment.transportCost = round2(Math.max(0, Number(body.transportCost) || 0));
+      await syncReceivedCosts(shipment);
+    }
     if (body.status && SHIPMENT_STATUSES.includes(body.status as ShipmentStatus)) {
       const next = body.status as ShipmentStatus;
       if (next === "received" && shipment.status !== "received") {

@@ -36,6 +36,10 @@ const shipmentItemFields = {
   // Per-item receive verification: arrived items are checked in one by one.
   received: { type: Boolean, default: false },
   receivedAt: { type: Date, default: null },
+  // The product's cost price in inventory just before and just after this line
+  // was received, so Undo and a later transport cost can correct it.
+  costBefore: { type: Number, default: null },
+  costAfter: { type: Number, default: null },
 };
 
 const shipmentSchema = new Schema(
@@ -53,7 +57,9 @@ const shipmentSchema = new Schema(
     notes: { type: String, default: "" },
     items: { type: [shipmentItemFields], default: [] },
     totalQty: { type: Number, default: 0 },
-    totalCost: { type: Number, default: 0 },
+    totalCost: { type: Number, default: 0 }, // purchase cost of the goods
+    // Typed in by hand; shared over all pieces (see freightCosts).
+    transportCost: { type: Number, default: 0, min: 0 },
     expectedSalesValue: { type: Number, default: 0 },
     receivedAt: { type: Date, default: null },
   },

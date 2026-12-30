@@ -53,7 +53,7 @@ export async function generateBIReport(fromStr: string, toStr: string): Promise<
     Product.find().select("name brand category price costPrice stockQty soldCount minStock").lean(),
     Customer.find().select("name address createdAt").lean(),
     Expense.find({ date: { $gte: fromStr || "0000-00-00", $lte: toStr || "9999-99-99" } }).select("title category amount date").lean(),
-    Shipment.find({ createdAt: { $gte: from, $lte: to } }).select("freightType name cargo totalCost expectedSalesValue status received receivedAt createdAt").lean(),
+    Shipment.find({ createdAt: { $gte: from, $lte: to } }).select("freightType name cargo totalCost transportCost expectedSalesValue status received receivedAt createdAt").lean(),
     Invoice.aggregate<{ _id: null; outstanding: number; count: number }>([
       { $match: { status: { $in: ["unpaid", "overdue", "partial"] } } },
       { $group: { _id: null, outstanding: { $sum: { $subtract: ["$total", { $ifNull: ["$amountPaid", 0] }] } }, count: { $sum: 1 } } },
@@ -203,8 +203,9 @@ export async function generateBIReport(fromStr: string, toStr: string): Promise<
   // ── Freight ─────────────────────────────────────────────────────────────────
   const air = shipments.filter((s) => s.freightType === "air");
   const sea = shipments.filter((s) => s.freightType === "sea");
+  const freightCost = (x: (typeof shipments)[number]) => (x.totalCost ?? 0) + (x.transportCost ?? 0);
   const freightRow = (list: typeof shipments, label: string) => {
-    const cost = list.reduce((s, x) => s + (x.totalCost ?? 0), 0);
+    const cost = list.reduce((s, x) => s + freightCost(x), 0);
     const expected = list.reduce((s, x) => s + (x.expectedSalesValue ?? 0), 0);
     const received = list.filter((x) => x.status === "received").length;
     return [label, list.length, money(cost), money(expected), money(expected - cost), `${received}/${list.length}`];
@@ -217,7 +218,7 @@ export async function generateBIReport(fromStr: string, toStr: string): Promise<
   for (const s of shipments) {
     const key = (s.cargo || "Unspecified").trim() || "Unspecified";
     const e = fwdMap.get(key) ?? { n: 0, cost: 0, expected: 0 };
-    e.n += 1; e.cost += s.totalCost ?? 0; e.expected += s.expectedSalesValue ?? 0; fwdMap.set(key, e);
+    e.n += 1; e.cost += freightCost(s); e.expected += s.expectedSalesValue ?? 0; fwdMap.set(key, e);
   }
   const forwarders: BITable = {
     columns: ["Forwarder / supplier", "Shipments", "Cost", "Expected margin"],
@@ -424,8 +425,8 @@ export async function generateBIReport(fromStr: string, toStr: string): Promise<
     freight: {
       kpis: [
         { label: "Shipments", value: String(shipments.length) },
-        { label: "Freight cost", value: money(shipments.reduce((s, x) => s + (x.totalCost ?? 0), 0)) },
-        { label: "Expected margin", value: money(shipments.reduce((s, x) => s + ((x.expectedSalesValue ?? 0) - (x.totalCost ?? 0)), 0)) },
+        { label: "Freight cost", value: money(shipments.reduce((s, x) => s + freightCost(x), 0)) },
+        { label: "Expected margin", value: money(shipments.reduce((s, x) => s + ((x.expectedSalesValue ?? 0) - freightCost(x)), 0)) },
       ],
       byType: byTypeFreight, forwarders,
       narrative: shipments.length

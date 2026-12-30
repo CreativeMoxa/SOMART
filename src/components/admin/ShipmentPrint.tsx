@@ -1,5 +1,6 @@
 import Image from "next/image";
 import {
+  freightCosts,
   FREIGHT_META,
   SHIPMENT_STATUS_LABELS,
   type FreightType,
@@ -28,6 +29,7 @@ export type PrintableShipment = {
   items: Item[];
   totalQty: number;
   totalCost: number;
+  transportCost?: number;
   createdAt: string;
 };
 
@@ -51,6 +53,7 @@ export default function ShipmentPrint({
   business: Business;
 }) {
   const meta = FREIGHT_META[shipment.freightType];
+  const costs = freightCosts(shipment);
   return (
     <div className="mx-auto max-w-2xl bg-white p-10 text-black print:p-0">
       <div className="flex items-start justify-between border-b-2 border-black pb-6">
@@ -133,9 +136,21 @@ export default function ShipmentPrint({
           <span className="text-neutral-500">Total quantity</span>
           <span>{shipment.totalQty}</span>
         </div>
+        {costs.transportCost > 0 && (
+          <>
+            <div className="flex justify-between py-1">
+              <span className="text-neutral-500">Purchase cost</span>
+              <span>{money(costs.purchaseCost)}</span>
+            </div>
+            <div className="flex justify-between py-1">
+              <span className="text-neutral-500">Transport cost</span>
+              <span>{money(costs.transportCost)}</span>
+            </div>
+          </>
+        )}
         <div className="mt-1 flex justify-between border-t-2 border-black py-2 text-lg font-bold">
           <span>Shipment Total</span>
-          <span>{money(shipment.totalCost)}</span>
+          <span>{money(costs.totalCost)}</span>
         </div>
       </div>
 
