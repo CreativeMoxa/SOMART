@@ -28,6 +28,14 @@ export function finalItemCost(costPrice: number, transportPerItem: number) {
   return round2((Number(costPrice) || 0) + transportPerItem);
 }
 
+// Weighted average cost. The same product has one cost price, whatever it was
+// bought for each time: 10 pieces at $5.50 + 10 at $6.50 = $120 / 20 = $6.00.
+export function averageCost(oldQty: number, oldCost: number, newQty: number, newCost: number) {
+  // Old pieces without a known cost can't be averaged; they take the new cost.
+  const known = oldCost > 0 ? Math.max(0, oldQty) : 0;
+  return round2((known * oldCost + newQty * newCost) / (known + newQty));
+}
+
 export const FREIGHT_TYPES = ["air", "sea"] as const;
 export type FreightType = (typeof FREIGHT_TYPES)[number];
 

@@ -91,6 +91,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           delete o._id; // fresh line id
           o.received = false;
           o.receivedAt = null;
+          o.stockBefore = null;
           o.costBefore = null;
           o.costAfter = null;
           o.trackingNumber = "";

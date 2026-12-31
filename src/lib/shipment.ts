@@ -24,6 +24,7 @@ export type ShipmentItemInput = {
   note?: unknown;
   received?: unknown;
   receivedAt?: unknown;
+  stockBefore?: unknown;
   costBefore?: unknown;
   costAfter?: unknown;
 };
@@ -94,6 +95,7 @@ export function shapeShipmentPayload(body: Record<string, unknown>) {
         // for them has already been moved.
         received,
         receivedAt: received && i.receivedAt ? new Date(String(i.receivedAt)) : null,
+        stockBefore: received ? numberOrNull(i.stockBefore) : null,
         costBefore: received ? numberOrNull(i.costBefore) : null,
         costAfter: received ? numberOrNull(i.costAfter) : null,
       };

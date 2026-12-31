@@ -36,8 +36,9 @@ const shipmentItemFields = {
   // Per-item receive verification: arrived items are checked in one by one.
   received: { type: Boolean, default: false },
   receivedAt: { type: Date, default: null },
-  // The product's cost price in inventory just before and just after this line
-  // was received, so Undo and a later transport cost can correct it.
+  // The product's stock and cost price just before this line was received, and its
+  // new (average) cost price after, so Undo and a later transport cost can redo it.
+  stockBefore: { type: Number, default: null },
   costBefore: { type: Number, default: null },
   costAfter: { type: Number, default: null },
 };

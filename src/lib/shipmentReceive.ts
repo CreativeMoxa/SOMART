@@ -1,8 +1,8 @@
 import type { HydratedDocument } from "mongoose";
 import { Product, PRODUCT_CATEGORIES, type ProductVariant } from "@/models/Product";
-import type { ShipmentDoc } from "@/models/Shipment";
+import { Shipment, type ShipmentDoc } from "@/models/Shipment";
 import { applyStock } from "@/lib/inventory";
-import { finalItemCost, freightCosts } from "@/lib/freight";
+import { averageCost, freightCosts } from "@/lib/freight";
 
 type ShipmentDocument = HydratedDocument<ShipmentDoc>;
 type ShipmentItem = ShipmentDocument["items"][number];
@@ -37,29 +37,78 @@ function slugify(value: string) {
 
 const sameCost = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
-// The cost price a product gets in inventory: purchase cost + transport share.
-// A freight without a transport cost keeps the cost a product already has: that
-// one may include transport, while this freight's cost is not complete yet.
-function inventoryCost(shipment: ShipmentDocument, item: ShipmentItem, costBefore: number) {
-  const { transportCost, transportPerItem } = freightCosts(shipment);
-  if (costBefore > 0 && (transportCost === 0 || !item.costPrice)) return costBefore;
-  return finalItemCost(item.costPrice, transportPerItem);
+// The product's cost price once this line is added: the average of the pieces
+// already there and the new ones (purchase cost + transport share).
+function costAfterReceiving(
+  shipment: ShipmentDocument,
+  item: ShipmentItem,
+  stockBefore: number,
+  costBefore: number
+) {
+  // No cost price typed on the line: nothing to average, keep what we know.
+  if (costBefore > 0 && !item.costPrice) return costBefore;
+  const newCost = item.costPrice + freightCosts(shipment).transportPerItem;
+  return averageCost(stockBefore, costBefore, item.qty, newCost);
 }
 
-// The transport cost is often only known after the goods are received. When it
-// (or the quantities) changes, correct the products already received from this
-// freight, unless their cost was changed since, by hand or by a newer freight.
-export async function syncReceivedCosts(shipment: ShipmentDocument) {
-  for (const item of shipment.items) {
-    if (!item.received || !item.productId || item.costAfter == null) continue;
-    const cost = inventoryCost(shipment, item, item.costBefore ?? 0);
-    if (sameCost(cost, item.costAfter)) continue;
-    const product = await Product.findById(item.productId);
-    if (!product || !sameCost(product.costPrice ?? 0, item.costAfter)) continue;
-    product.costPrice = cost;
+// Redo the average cost of the products received from this freight, after its
+// transport cost or quantities changed, or because `undone` is being taken back.
+// Later freights of the same product averaged on top of it, so every received
+// line of a product is walked in order and corrected. A cost changed by hand in
+// between is respected: the correction stops there.
+export async function syncReceivedCosts(shipment: ShipmentDocument, undone?: ShipmentItem) {
+  const counts = (i: ShipmentItem) => i.received && i.productId && i.costAfter != null;
+  const ids = [
+    ...new Set((undone ? [undone] : shipment.items).filter(counts).map((i) => String(i.productId))),
+  ];
+  if (ids.length === 0) return;
+
+  const others = await Shipment.find({
+    _id: { $ne: shipment._id },
+    "items.productId": { $in: ids },
+  });
+  const corrected = new Set<ShipmentDocument>();
+
+  for (const id of ids) {
+    const lines = [shipment, ...others]
+      .flatMap((s) =>
+        s.items.filter((i) => counts(i) && String(i.productId) === id).map((item) => ({ s, item }))
+      )
+      .sort((a, b) => Number(a.item.receivedAt) - Number(b.item.receivedAt));
+
+    let wasCost: number | null = null; // cost after the previous line, as saved
+    let nowCost = 0; // the same, corrected
+    let qtyUndone = 0;
+    for (const { s, item } of lines) {
+      const follows: boolean = wasCost != null && sameCost(item.costBefore ?? 0, wasCost);
+      const costBefore = follows ? nowCost : (item.costBefore ?? 0);
+      wasCost = item.costAfter ?? 0;
+      if (item === undone) {
+        nowCost = costBefore;
+        qtyUndone += item.qty;
+        continue;
+      }
+      const stockBefore = Math.max(0, (item.stockBefore ?? 0) - qtyUndone);
+      nowCost = costAfterReceiving(s, item, stockBefore, costBefore);
+      if (qtyUndone > 0) item.stockBefore = stockBefore;
+      if (qtyUndone > 0 || costBefore !== item.costBefore || nowCost !== item.costAfter) {
+        item.costBefore = costBefore;
+        item.costAfter = nowCost;
+        corrected.add(s);
+      }
+    }
+
+    if (wasCost == null || sameCost(nowCost, wasCost)) continue;
+    const product = await Product.findById(id);
+    if (!product || !sameCost(product.costPrice ?? 0, wasCost)) continue;
+    // Never leave pieces in the shop without a cost.
+    if (nowCost === 0 && (product.stockQty ?? 0) > qtyUndone) continue;
+    product.costPrice = nowCost;
     await product.save();
-    item.costAfter = cost;
   }
+
+  corrected.delete(shipment); // saved by the caller
+  for (const s of corrected) await s.save();
 }
 
 // Receive ONE shipment line into store inventory: link or create the product
@@ -70,7 +119,8 @@ export async function receiveItem(shipment: ShipmentDocument, item: ShipmentItem
 
   let product = item.productId ? await Product.findById(item.productId) : null;
   const costBefore = product?.costPrice ?? 0;
-  const cost = inventoryCost(shipment, item, costBefore);
+  const stockBefore = product?.stockQty ?? 0;
+  const cost = costAfterReceiving(shipment, item, stockBefore, costBefore);
 
   // All photos captured on this line (fall back to the legacy single image).
   const lineImages = [
@@ -159,6 +209,7 @@ export async function receiveItem(shipment: ShipmentDocument, item: ShipmentItem
 
   item.received = true;
   item.receivedAt = new Date();
+  item.stockBefore = stockBefore;
   item.costBefore = costBefore;
   item.costAfter = cost;
   // The tracking number is only needed in transit — once the product is in
@@ -173,6 +224,7 @@ export async function unreceiveItem(shipment: ShipmentDocument, item: ShipmentIt
   const movementType = shipment.freightType === "sea" ? "unreceived-sea" : "unreceived-air";
 
   if (item.productId) {
+    await syncReceivedCosts(shipment, item); // take its pieces out of the average
     const product = await Product.findById(item.productId);
     if (product) {
       // Pull this line's colour counts back out of the breakdown.
@@ -184,17 +236,6 @@ export async function unreceiveItem(shipment: ShipmentDocument, item: ShipmentIt
           if (match) match.qty = Math.max(0, (Number(match.qty) || 0) - (Number(inc.qty) || 0));
         }
       }
-      // Give the product its old cost price back, unless it was changed since. A
-      // product with no old cost keeps this one while pieces of it are left.
-      const costBefore = item.costBefore ?? 0;
-      const soldOut = (product.stockQty ?? 0) <= item.qty;
-      if (
-        item.costAfter != null &&
-        sameCost(product.costPrice ?? 0, item.costAfter) &&
-        (costBefore > 0 || soldOut)
-      ) {
-        product.costPrice = costBefore;
-      }
       await applyStock(product, -item.qty, movementType, {
         reference: shipment.number,
         note: item.name,
@@ -204,6 +245,7 @@ export async function unreceiveItem(shipment: ShipmentDocument, item: ShipmentIt
 
   item.received = false;
   item.receivedAt = null;
+  item.stockBefore = null;
   item.costBefore = null;
   item.costAfter = null;
 }

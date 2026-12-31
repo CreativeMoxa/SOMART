@@ -34,6 +34,7 @@ type ShipmentItem = {
   received: boolean;
   receivedAt: string | null;
   // Kept so the server can correct the inventory cost of received products.
+  stockBefore?: number | null;
   costBefore?: number | null;
   costAfter?: number | null;
 };
@@ -945,7 +946,16 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
                                 <td className="py-2.5 text-right">{item.qty}</td>
                                 <td className="py-2.5 text-right text-muted">{money(item.costPrice)}</td>
                                 <td className="py-2.5 text-right text-muted">{perItemMoney(costs.transportPerItem)}</td>
-                                <td className="py-2.5 text-right font-semibold">{money(finalItemCost(item.costPrice, costs.transportPerItem))}</td>
+                                <td className="py-2.5 text-right font-semibold">
+                                  {money(finalItemCost(item.costPrice, costs.transportPerItem))}
+                                  {item.received &&
+                                    item.costAfter != null &&
+                                    item.costAfter !== finalItemCost(item.costPrice, costs.transportPerItem) && (
+                                      <span className="block text-xs font-normal text-muted">
+                                        average {money(item.costAfter)}
+                                      </span>
+                                    )}
+                                </td>
                                 <td className="py-2.5 text-right font-semibold">{money((item.costPrice + costs.transportPerItem) * item.qty)}</td>
                                 <td className="py-2.5 text-right">
                                   {item.received ? (
@@ -1086,8 +1096,9 @@ export default function FreightManager({ freightType }: { freightType: FreightTy
                 onTransportChange={setTransportCost}
               />
               <p className="mt-2 text-xs text-muted">
-                Transport is shared equally over every item. When you receive a product, its cost in
-                inventory becomes cost price + transport per item.
+                Transport is shared equally over every item. When you receive a product, its final cost
+                goes into inventory. If you still have old pieces of it, inventory shows the average
+                cost of old and new together.
               </p>
             </div>
 
